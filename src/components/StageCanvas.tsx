@@ -252,9 +252,7 @@ export function StageCanvas({
     if (characterPos) {
       ctx.beginPath();
       ctx.arc(characterPos.x * scale, characterPos.y * scale, 8, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255, 255, 0, 0.7)';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255, 255, 0, 1)';
+      ctx.strokeStyle = '#713f12';
       ctx.lineWidth = 2;
       ctx.stroke();
     }
