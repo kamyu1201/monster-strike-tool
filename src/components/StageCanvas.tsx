@@ -249,14 +249,6 @@ export function StageCanvas({
       ctx.strokeRect(innerX, innerY, innerW, innerH);
     }
 
-    if (characterPos) {
-      ctx.beginPath();
-      ctx.arc(characterPos.x * scale, characterPos.y * scale, 8, 0, Math.PI * 2);
-      ctx.strokeStyle = '#713f12';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    }
-
     if (stageBounds && segments.length > 0) {
       drawGuideLines(ctx, segments, stageBounds, characterPos, scale);
     }
@@ -321,6 +313,18 @@ export function StageCanvas({
         ctx.fillStyle = 'rgba(255, 100, 100, 0.9)';
         ctx.fill();
       }
+    }
+
+    // Keep the unfilled marker legible over both the screenshot and the routes.
+    if (characterPos) {
+      ctx.beginPath();
+      ctx.arc(characterPos.x * scale, characterPos.y * scale, 8, 0, Math.PI * 2);
+      ctx.strokeStyle = '#ffeeab';
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      ctx.strokeStyle = '#422206';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
     }
   }, [image, stageBounds, characterPos, segments, reverseSegments, blockRects]);
 
