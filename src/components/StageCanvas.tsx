@@ -305,25 +305,33 @@ export function StageCanvas({
         ctx.lineTo(seg.end.x * scale, seg.end.y * scale);
       }
       ctx.stroke();
-
-      for (let i = 0; i < segments.length - 1; i++) {
-        const pt = segments[i].end;
-        ctx.beginPath();
-        ctx.arc(pt.x * scale, pt.y * scale, 5, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(255, 100, 100, 0.9)';
-        ctx.fill();
-      }
     }
 
     // Keep the unfilled marker legible over both the screenshot and the routes.
     if (characterPos) {
+      const x = characterPos.x * scale;
+      const y = characterPos.y * scale;
+      const radius = 8;
+      const outlineWidth = 5;
       ctx.beginPath();
-      ctx.arc(characterPos.x * scale, characterPos.y * scale, 8, 0, Math.PI * 2);
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
       ctx.strokeStyle = '#ffeeab';
-      ctx.lineWidth = 5;
+      ctx.lineWidth = outlineWidth;
       ctx.stroke();
       ctx.strokeStyle = '#422206';
       ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Each axis spans twice the visible outside diameter of the ring.
+      const halfCrossLength = radius * 2 + outlineWidth;
+      ctx.beginPath();
+      ctx.moveTo(x - halfCrossLength, y);
+      ctx.lineTo(x + halfCrossLength, y);
+      ctx.moveTo(x, y - halfCrossLength);
+      ctx.lineTo(x, y + halfCrossLength);
+      ctx.lineCap = 'butt';
+      ctx.strokeStyle = '#000';
+      ctx.lineWidth = 1;
       ctx.stroke();
     }
   }, [image, stageBounds, characterPos, segments, reverseSegments, blockRects]);
