@@ -1,0 +1,174 @@
+import type { Point, Rect } from '../types';
+
+export const PLAYER_LABELS = ['1st', '2nd', '3rd', '4th'] as const;
+type PlayerLabel = typeof PLAYER_LABELS[number];
+type Probe = { x: number; y: number };
+type Template = {
+  width: number;
+  height: number;
+  red: Probe[];
+  white: Probe[];
+};
+type Match = Point & { score: number; template: Template };
+
+const SCAN_WIDTH = 640;
+const TEMPLATE_REFERENCE_WIDTH = 1290;
+const SIZE_VARIANTS = [0.9, 1, 1.1];
+
+function isRed(r: number, g: number, b: number) {
+  return r >= 112 && r - g >= 47 && r - b >= 38 && g < 145;
+}
+
+function isWhite(r: number, g: number, b: number) {
+  return Math.min(r, g, b) >= 160 && Math.max(r, g, b) - Math.min(r, g, b) <= 58;
+}
+
+function paint(width: number, height: number) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  return canvas.getContext('2d', { willReadFrequently: true });
+}
+
+async function loadTemplate(label: PlayerLabel) {
+  const image = new Image();
+  image.src = `${import.meta.env.BASE_URL}templates/${label}.png`;
+  await image.decode();
+  return SIZE_VARIANTS.flatMap((size) => {
+    const ratio = SCAN_WIDTH / TEMPLATE_REFERENCE_WIDTH * size;
+    const width = Math.round(image.naturalWidth * ratio);
+    const height = Math.round(image.naturalHeight * ratio);
+    const ctx = paint(width, height);
+    if (!ctx) return [];
+    ctx.drawImage(image, 0, 0, width, height);
+    const { data } = ctx.getImageData(0, 0, width, height);
+    const red: Probe[] = [];
+    const white: Probe[] = [];
+    const hasNearbyRed = (x: number, y: number) => {
+      for (let yy = Math.max(0, y - 2); yy <= Math.min(height - 1, y + 2); yy++) {
+        for (let xx = Math.max(0, x - 2); xx <= Math.min(width - 1, x + 2); xx++) {
+          const i = (yy * width + xx) * 4;
+          if (isRed(data[i], data[i + 1], data[i + 2])) return true;
+        }
+      }
+      return false;
+    };
+    for (let y = Math.floor(height * 0.30); y < height; y += 2) {
+      for (let x = 3; x < width - 3; x += 2) {
+        const i = (y * width + x) * 4;
+        if (isRed(data[i], data[i + 1], data[i + 2])) red.push({ x, y });
+        else if (isWhite(data[i], data[i + 1], data[i + 2]) && hasNearbyRed(x, y)) white.push({ x, y });
+      }
+    }
+    return red.length >= 16 && white.length >= 8 ? [{ width, height, red, white }] : [];
+  });
+}
+
+let templatesPromise: Promise<Template[][]> | undefined;
+
+function scan(
+  width: number, height: number, reds: Uint8Array, whites: Uint8Array, template: Template,
+): Match[] {
+  const { red, white } = template;
+  const redOffsets = red.map(({ x, y }) => y * width + x);
+  const whiteOffsets = white.map(({ x, y }) => y * width + x);
+  const anchors = [0.2, 0.5, 0.78].map((q) => redOffsets[Math.floor(redOffsets.length * q)]);
+  const nearby = (mask: Uint8Array, i: number) =>
+    mask[i] || mask[i - 1] || mask[i + 1] || mask[i - width] || mask[i + width] || 0;
+  const scoreAt = (x: number, y: number) => {
+    const i = y * width + x;
+    let redMatches = 0;
+    for (const p of redOffsets) {
+      if (reds[i + p]) redMatches++;
+      else if (nearby(reds, i + p)) redMatches += 0.45;
+    }
+    const redScore = redMatches / red.length;
+    if (redScore < 0.62) return 0;
+    let whiteMatches = 0;
+    for (const p of whiteOffsets) {
+      if (whites[i + p]) whiteMatches++;
+      else if (nearby(whites, i + p)) whiteMatches += 0.45;
+    }
+    const whiteScore = whiteMatches / white.length;
+    return whiteScore >= 0.40 ? redScore * 0.72 + whiteScore * 0.28 : 0;
+  };
+  const best: Match[] = [];
+  const keep = (x: number, y: number, score: number) => {
+    if (score < 0.61) return;
+    const overlap = best.findIndex((p) => Math.abs(x - p.x) < template.width / 2 &&
+      Math.abs(y - p.y) < template.height / 2);
+    if (overlap >= 0) {
+      if (best[overlap].score >= score) return;
+      best.splice(overlap, 1);
+    }
+    best.push({ x, y, score, template });
+    best.sort((a, b) => b.score - a.score);
+    if (best.length > 6) best.pop();
+  };
+  const maxX = width - template.width;
+  const maxY = height - template.height;
+  for (let y = 0; y <= maxY; y += 2) {
+    for (let x = 0; x <= maxX; x += 2) {
+      const i = y * width + x;
+      if (nearby(reds, i + anchors[0]) + nearby(reds, i + anchors[1]) +
+        nearby(reds, i + anchors[2]) < 2) continue;
+      keep(x, y, scoreAt(x, y));
+    }
+  }
+  for (const p of [...best]) {
+    for (let y = Math.max(0, p.y - 2); y <= Math.min(maxY, p.y + 2); y++) {
+      for (let x = Math.max(0, p.x - 2); x <= Math.min(maxX, p.x + 2); x++) {
+        keep(x, y, scoreAt(x, y));
+      }
+    }
+  }
+  return best;
+}
+
+/** Finds the numbered labels in the screenshot, using only the app's own templates. */
+export async function findPlayerLabels(image: HTMLImageElement, stage: Rect) {
+  const allTemplates = await (templatesPromise ??= Promise.all(PLAYER_LABELS.map(loadTemplate))
+    .catch((error: unknown) => {
+      templatesPromise = undefined;
+      throw error;
+    }));
+  const ratio = SCAN_WIDTH / image.naturalWidth;
+  // Include labels hanging above the playfield, or at the very left/right edge.
+  const top = Math.max(0, Math.floor(stage.y - stage.height * 0.07));
+  const bottom = Math.min(image.naturalHeight, Math.ceil(stage.y + stage.height * 1.03));
+  const height = Math.round((bottom - top) * ratio);
+  if (height <= 0 || height > SCAN_WIDTH * 3) return [];
+  const ctx = paint(SCAN_WIDTH, height);
+  if (!ctx) return [];
+  ctx.drawImage(image, 0, top, image.naturalWidth, bottom - top, 0, 0, SCAN_WIDTH, height);
+  const { data } = ctx.getImageData(0, 0, SCAN_WIDTH, height);
+  const reds = new Uint8Array(SCAN_WIDTH * height);
+  const whites = new Uint8Array(reds.length);
+  for (let i = 0; i < reds.length; i++) {
+    const p = i * 4;
+    reds[i] = Number(isRed(data[p], data[p + 1], data[p + 2]));
+    whites[i] = Number(isWhite(data[p], data[p + 1], data[p + 2]));
+  }
+  const candidates = allTemplates.flatMap((templates, index) => templates.flatMap((template) =>
+    scan(SCAN_WIDTH, height, reds, whites, template).map((p) => ({ ...p, index }))))
+    .sort((a, b) => b.score - a.score);
+  const result: Array<Point | undefined> = [];
+  const used: typeof candidates = [];
+  // Compare centers across template sizes so a second label cannot claim the same glyph.
+  const close = (a: Match, b: Match) =>
+    Math.abs(a.x + a.template.width / 2 - b.x - b.template.width / 2) < 20 &&
+    Math.abs(a.y + a.template.height / 2 - b.y - b.template.height / 2) < 14;
+  for (const candidate of candidates) {
+    if (candidate.score < 0.73 || result[candidate.index] ||
+      used.some((p) => close(p, candidate))) continue;
+    const { x, y, template } = candidate;
+    const centerX = (x + template.width / 2) / ratio;
+    const centerY = top + (y + template.height / 2) / ratio + image.naturalWidth * 0.06;
+    result[candidate.index] = {
+      x: Math.round(Math.max(stage.x, Math.min(stage.x + stage.width, centerX))),
+      y: Math.round(Math.max(stage.y, Math.min(stage.y + stage.height, centerY))),
+    };
+    used.push(candidate);
+  }
+  return result;
+}

@@ -1,5 +1,6 @@
 import { useState, useMemo, useCallback, useRef } from 'react';
-import type { Point, BlockRatio } from './types';
+import type { Point, BlockRatio, Rect } from './types';
+import { PLAYER_LABELS, findPlayerLabels } from './lib/findPlayerLabels';
 import { calcStageBounds, type StageRatios } from './lib/stageBounds';
 import { blockRatiosToRects, pointToBlockRatio, findBlockAtPoint } from './lib/blockUtils';
 import { useReflectionLine } from './hooks/useReflectionLine';
@@ -58,6 +59,18 @@ function App() {
   const [reverseShotMode, setReverseShotMode] = useState(false);
   const [showBounds, setShowBounds] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [labelStatus, setLabelStatus] = useState('');
+  const detectionVersion = useRef(0);
+  const detectionCache = useRef<{
+    image: HTMLImageElement;
+    stage: Rect;
+    promise: ReturnType<typeof findPlayerLabels>;
+  } | null>(null);
+
+  const cancelLabelSelection = useCallback(() => {
+    detectionVersion.current++;
+    setLabelStatus('');
+  }, []);
 
   const stageBounds = useMemo(() => {
     if (!image) return null;
@@ -95,16 +108,19 @@ function App() {
   );
 
   const handleImageLoad = useCallback((img: HTMLImageElement) => {
+    cancelLabelSelection();
+    detectionCache.current = null;
     setImage(img);
     setCharacterPos(null);
     setAngle(DEFAULT_ANGLE);
     setReflectionCount(DEFAULT_REFLECTION_COUNT);
     setLineLengthRatio(DEFAULT_LINE_LENGTH_RATIO);
-  }, []);
+  }, [cancelLabelSelection]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    cancelLabelSelection();
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
@@ -133,12 +149,14 @@ function App() {
       return;
     }
 
+    cancelLabelSelection();
     setCharacterPos(point);
-  }, [stageBounds, blockEditMode, blockRatios]);
+  }, [stageBounds, blockEditMode, blockRatios, cancelLabelSelection]);
 
   const handleCharacterDrag = useCallback((point: Point) => {
+    cancelLabelSelection();
     setCharacterPos(point);
-  }, []);
+  }, [cancelLabelSelection]);
 
   const handleBlockDrag = useCallback((blockIndex: number, point: Point) => {
     if (!stageBounds) return;
@@ -151,20 +169,54 @@ function App() {
   }, [stageBounds]);
 
   const handleStageRatiosChange = useCallback((ratios: StageRatios) => {
+    cancelLabelSelection();
+    detectionCache.current = null;
     setStageRatios(ratios);
     try {
       localStorage.setItem(STAGE_RATIOS_KEY, JSON.stringify(ratios));
     } catch {
       // ignore
     }
-  }, []);
+  }, [cancelLabelSelection]);
 
   const handlePosDelta = useCallback((dx: number, dy: number) => {
+    cancelLabelSelection();
     setCharacterPos((prev) => {
       if (!prev) return prev;
       return { x: prev.x + dx, y: prev.y + dy };
     });
-  }, []);
+  }, [cancelLabelSelection]);
+
+  const handleLabelSelect = useCallback(async (index: number) => {
+    if (!image || !stageBounds || blockEditMode) return;
+    const request = ++detectionVersion.current;
+    const label = PLAYER_LABELS[index];
+    setLabelStatus(`${label} を検索中…`);
+    if (detectionCache.current?.image !== image || detectionCache.current?.stage !== stageBounds) {
+      const promise = findPlayerLabels(image, stageBounds);
+      detectionCache.current = { image, stage: stageBounds, promise };
+    }
+    const cache = detectionCache.current;
+    try {
+      const positions = await cache.promise;
+      if (request !== detectionVersion.current) return;
+      const position = positions[index];
+      if (position) {
+        setCharacterPos(position);
+        setLabelStatus(`${label} を検出`);
+      } else {
+        setLabelStatus(`${label} が見つかりません`);
+      }
+    } catch {
+      if (detectionCache.current === cache) detectionCache.current = null;
+      if (request === detectionVersion.current) setLabelStatus('検出できませんでした');
+    }
+  }, [image, stageBounds, blockEditMode]);
+
+  const handleBlockEditModeChange = useCallback((mode: boolean) => {
+    cancelLabelSelection();
+    setBlockEditMode(mode);
+  }, [cancelLabelSelection]);
 
   const handleAngleDelta = useCallback((delta: number) => {
     setAngle((prev) => prev + delta);
@@ -202,7 +254,7 @@ function App() {
           </button>
         </div>
       ) : (
-        <div className="flex flex-col pb-48">
+        <div className="flex flex-col pb-56">
           <StageCanvas
             image={image}
             stageBounds={stageBounds}
@@ -217,7 +269,7 @@ function App() {
           />
           {!characterPos && !blockEditMode && (
             <div className="text-center text-yellow-400 text-sm py-2 bg-gray-900/80">
-              画面をタップしてキャラクター位置を指定してください
+              1st〜4thで検出、または画面をタップして位置を指定
             </div>
           )}
           <div className="px-4 py-3 space-y-3 border-t border-gray-800 bg-gray-950">
@@ -242,9 +294,11 @@ function App() {
             onFlipHorizontal={handleFlipHorizontal}
             onAngleDelta={handleAngleDelta}
             onPosDelta={handlePosDelta}
+            labelStatus={labelStatus}
+            onLabelSelect={handleLabelSelect}
             onReflectionCountChange={setReflectionCount}
             onBlocksChange={setBlockRatios}
-            onBlockEditModeChange={setBlockEditMode}
+            onBlockEditModeChange={handleBlockEditModeChange}
             onReverseShotModeChange={setReverseShotMode}
             onImageSelect={() => fileInputRef.current?.click()}
           />

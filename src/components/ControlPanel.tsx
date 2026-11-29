@@ -2,6 +2,7 @@ import { useRef, useCallback, useEffect } from 'react';
 import { ANGLE_STEP, ANGLE_STEP_FAST } from '../constants';
 import type { BlockRatio } from '../types';
 import { BlockPanel } from './BlockPanel';
+import { PLAYER_LABELS } from '../lib/findPlayerLabels';
 
 interface Props {
   reflectionCount: number;
@@ -12,6 +13,8 @@ interface Props {
   onFlipHorizontal: () => void;
   onAngleDelta: (delta: number) => void;
   onPosDelta: (dx: number, dy: number) => void;
+  labelStatus: string;
+  onLabelSelect: (index: number) => void;
   onReflectionCountChange: (count: number) => void;
   onBlocksChange: (blocks: BlockRatio[]) => void;
   onBlockEditModeChange: (mode: boolean) => void;
@@ -28,6 +31,8 @@ export function ControlPanel({
   onFlipHorizontal,
   onAngleDelta,
   onPosDelta,
+  labelStatus,
+  onLabelSelect,
   onReflectionCountChange,
   onBlocksChange,
   onBlockEditModeChange,
@@ -55,6 +60,22 @@ export function ControlPanel({
 
   return (
     <div className="fixed bottom-0 left-0 right-0 bg-gray-900/95 backdrop-blur border-t border-gray-700 px-4 py-3 space-y-3">
+      <div className="flex items-center gap-1.5">
+        {PLAYER_LABELS.map((label, index) => (
+          <button
+            key={label}
+            type="button"
+            disabled={blockEditMode}
+            onClick={() => onLabelSelect(index)}
+            className="h-8 min-w-10 rounded bg-indigo-700 px-2 text-xs font-bold text-white active:bg-indigo-500 disabled:opacity-40"
+          >
+            {label}
+          </button>
+        ))}
+        <span role="status" className="ml-1 min-w-0 text-xs text-gray-200">
+          {labelStatus || 'キャラ検出'}
+        </span>
+      </div>
       {/* Angle controls */}
       <div className="flex items-center justify-between gap-3">
         <button
