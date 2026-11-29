@@ -6,7 +6,7 @@ type PlayerLabel = typeof PLAYER_LABELS[number];
 const LABEL_ADJUSTMENT: Partial<Record<PlayerLabel, Point>> = {
   '1st': { x: -2, y: 6 },
   '2nd': { x: 0, y: 12 },
-  '3rd': { x: -2, y: 6 },
+  '3rd': { x: -4, y: 6 },
 };
 type Probe = { x: number; y: number };
 type Template = {
