@@ -2,8 +2,11 @@ import type { Point, Rect } from '../types';
 
 export const PLAYER_LABELS = ['1st', '2nd', '3rd', '4th'] as const;
 type PlayerLabel = typeof PLAYER_LABELS[number];
-// Extra vertical corrections in the original screenshot's pixels.
-const LABEL_Y_ADJUSTMENT: Partial<Record<PlayerLabel, number>> = { '2nd': 12 };
+// Extra position corrections in the original screenshot's pixels.
+const LABEL_ADJUSTMENT: Partial<Record<PlayerLabel, Point>> = {
+  '2nd': { x: 0, y: 12 },
+  '3rd': { x: -2, y: 2 },
+};
 type Probe = { x: number; y: number };
 type Template = {
   width: number;
@@ -164,9 +167,9 @@ export async function findPlayerLabels(image: HTMLImageElement, stage: Rect) {
     if (candidate.score < 0.73 || result[candidate.index] ||
       used.some((p) => close(p, candidate))) continue;
     const { x, y, template } = candidate;
-    const centerX = (x + template.width / 2) / ratio;
-    const extraY = LABEL_Y_ADJUSTMENT[PLAYER_LABELS[candidate.index]] ?? 0;
-    const centerY = top + (y + template.height / 2) / ratio + image.naturalWidth * 0.06 + extraY;
+    const adjustment = LABEL_ADJUSTMENT[PLAYER_LABELS[candidate.index]];
+    const centerX = (x + template.width / 2) / ratio + (adjustment?.x ?? 0);
+    const centerY = top + (y + template.height / 2) / ratio + image.naturalWidth * 0.06 + (adjustment?.y ?? 0);
     result[candidate.index] = {
       x: Math.round(Math.max(stage.x, Math.min(stage.x + stage.width, centerX))),
       y: Math.round(Math.max(stage.y, Math.min(stage.y + stage.height, centerY))),
