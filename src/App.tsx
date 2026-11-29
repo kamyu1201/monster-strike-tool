@@ -254,7 +254,7 @@ function App() {
           </button>
         </div>
       ) : (
-        <div className="flex flex-col pb-56">
+        <div className="flex flex-col pb-48">
           <StageCanvas
             image={image}
             stageBounds={stageBounds}

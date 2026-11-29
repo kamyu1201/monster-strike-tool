@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { BlockRatio, BlockPreset } from '../types';
 import { loadPresets, addPreset, deletePreset } from '../lib/blockPresets';
 
@@ -7,6 +7,7 @@ interface Props {
   editMode: boolean;
   onEditModeChange: (mode: boolean) => void;
   onBlocksChange: (blocks: BlockRatio[]) => void;
+  rightActions?: ReactNode;
 }
 
 export function BlockPanel({
@@ -14,6 +15,7 @@ export function BlockPanel({
   editMode,
   onEditModeChange,
   onBlocksChange,
+  rightActions,
 }: Props) {
   const [presets, setPresets] = useState<BlockPreset[]>(loadPresets);
   const [showPresets, setShowPresets] = useState(false);
@@ -41,44 +43,47 @@ export function BlockPanel({
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center gap-2 flex-wrap">
-        <button
-          onClick={() => onEditModeChange(!editMode)}
-          className={`px-3 h-8 rounded text-xs font-medium transition-colors select-none ${
-            editMode ? 'bg-orange-600 text-white' : 'bg-gray-700 text-gray-300'
-          }`}
-        >
-          {editMode ? 'ブロック配置中' : 'ブロック配置'}
-        </button>
-
-        {blocks.length > 0 && (
+      <div className="flex items-center justify-between gap-1">
+        <div className="flex items-center gap-1 whitespace-nowrap">
           <button
-            onClick={() => onBlocksChange([])}
-            className="px-2 h-8 bg-gray-700 rounded text-gray-300 text-xs active:bg-gray-600 select-none"
+            onClick={() => onEditModeChange(!editMode)}
+            className={`px-1 min-[430px]:px-1.5 h-8 rounded text-[10px] min-[430px]:text-xs font-medium transition-colors select-none ${
+              editMode ? 'bg-orange-600 text-white' : 'bg-gray-700 text-gray-300'
+            }`}
           >
-            全削除
+            {editMode ? 'ブロック配置中' : 'ブロック配置'}
           </button>
-        )}
 
-        <button
-          onClick={() => { setShowPresets((v) => !v); setShowSave(false); }}
-          className="px-2 h-8 bg-gray-700 rounded text-gray-300 text-xs active:bg-gray-600 select-none"
-        >
-          読込
-        </button>
+          {blocks.length > 0 && (
+            <button
+              onClick={() => onBlocksChange([])}
+              className="px-1 min-[430px]:px-1.5 h-8 bg-gray-700 rounded text-gray-300 text-[10px] min-[430px]:text-xs active:bg-gray-600 select-none"
+            >
+              全削除
+            </button>
+          )}
 
-        {blocks.length > 0 && (
           <button
-            onClick={() => { setShowSave((v) => !v); setShowPresets(false); }}
-            className="px-2 h-8 bg-gray-700 rounded text-gray-300 text-xs active:bg-gray-600 select-none"
+            onClick={() => { setShowPresets((v) => !v); setShowSave(false); }}
+            className="px-1 min-[430px]:px-1.5 h-8 bg-gray-700 rounded text-gray-300 text-[10px] min-[430px]:text-xs active:bg-gray-600 select-none"
           >
-            保存
+            読込
           </button>
-        )}
 
-        {blocks.length > 0 && (
-          <span className="text-gray-500 text-xs">{blocks.length}個</span>
-        )}
+          {blocks.length > 0 && (
+            <button
+              onClick={() => { setShowSave((v) => !v); setShowPresets(false); }}
+              className="px-1 min-[430px]:px-1.5 h-8 bg-gray-700 rounded text-gray-300 text-[10px] min-[430px]:text-xs active:bg-gray-600 select-none"
+            >
+              保存
+            </button>
+          )}
+
+          {blocks.length > 0 && (
+            <span className="hidden min-[375px]:inline text-gray-500 text-[10px]">{blocks.length}個</span>
+          )}
+        </div>
+        {rightActions}
       </div>
 
       {editMode && (

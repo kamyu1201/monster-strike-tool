@@ -58,24 +58,18 @@ export function ControlPanel({
     intervalRef.current = window.setInterval(action, 80);
   };
 
+  const detectionFailed = labelStatus.endsWith('見つかりません') || labelStatus === '検出できませんでした';
+
   return (
-    <div className="fixed bottom-0 left-0 right-0 bg-gray-900/95 backdrop-blur border-t border-gray-700 px-4 py-3 space-y-3">
-      <div className="flex items-center gap-1.5">
-        {PLAYER_LABELS.map((label, index) => (
-          <button
-            key={label}
-            type="button"
-            disabled={blockEditMode}
-            onClick={() => onLabelSelect(index)}
-            className="h-8 min-w-10 rounded bg-indigo-700 px-2 text-xs font-bold text-white active:bg-indigo-500 disabled:opacity-40"
-          >
-            {label}
-          </button>
-        ))}
-        <span role="status" className="ml-1 min-w-0 text-xs text-gray-200">
-          {labelStatus || 'キャラ検出'}
-        </span>
-      </div>
+    <div className="fixed bottom-0 left-0 right-0 bg-gray-900/95 backdrop-blur border-t border-gray-700 px-4 py-3 space-y-3 max-[359px]:px-3">
+      <span
+        role="status"
+        className={detectionFailed
+          ? 'pointer-events-none absolute right-3 bottom-full mb-1 rounded bg-gray-900 px-2 py-1 text-xs text-white'
+          : 'sr-only'}
+      >
+        {labelStatus}
+      </span>
       {/* Angle controls */}
       <div className="flex items-center justify-between gap-3">
         <button
@@ -227,6 +221,21 @@ export function ControlPanel({
         editMode={blockEditMode}
         onEditModeChange={onBlockEditModeChange}
         onBlocksChange={onBlocksChange}
+        rightActions={(
+          <div className="flex shrink-0 gap-0.5">
+            {PLAYER_LABELS.map((label, index) => (
+              <button
+                key={label}
+                type="button"
+                disabled={blockEditMode}
+                onClick={() => onLabelSelect(index)}
+                className="h-8 w-6 min-[360px]:w-8 rounded bg-indigo-700 text-[10px] min-[360px]:text-xs font-bold text-white active:bg-indigo-500 disabled:opacity-40"
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
       />
     </div>
   );
