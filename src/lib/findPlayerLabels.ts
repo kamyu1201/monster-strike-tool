@@ -4,6 +4,7 @@ export const PLAYER_LABELS = ['1st', '2nd', '3rd', '4th'] as const;
 type PlayerLabel = typeof PLAYER_LABELS[number];
 // Extra position corrections in the original screenshot's pixels.
 const LABEL_ADJUSTMENT: Partial<Record<PlayerLabel, Point>> = {
+  '1st': { x: -2, y: 6 },
   '2nd': { x: 0, y: 12 },
   '3rd': { x: -2, y: 2 },
 };
