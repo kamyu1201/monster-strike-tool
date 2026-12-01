@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { detectTurnCardInHud } from '../src/lib/detectTurnCard.ts';
+
+function hud({ raised = [], crests = [], edge = 40 } = {}) {
+  const width = 709;
+  const height = 80;
+  const data = new Uint8ClampedArray(width * height * 4);
+  const paint = (left, right, top, bottom, color) => {
+    for (let y = top; y < bottom; y++) {
+      for (let x = left; x < right; x++) data.set(color, (y * width + x) * 4);
+    }
+  };
+  paint(0, 560, edge - 15, edge + 10, [246, 194, 24, 255]);
+  for (let slot = 0; slot < 4; slot++) {
+    const left = 12 + slot * 134;
+    const top = edge - (raised.includes(slot) ? 6 : 0);
+    paint(left, left + 134, top, edge + 10, [25, 20, 17, 255]);
+    if (crests.includes(slot)) {
+      paint(left + 56, left + 78, top - 5, top, [90, 65, 36, 255]);
+    }
+  }
+  return { width, height, data };
+}
+
+test('detects any raised slot, with or without a crest, when HUD height shifts', () => {
+  for (const edge of [28, 40, 55]) {
+    for (let slot = 0; slot < 4; slot++) {
+      assert.equal(detectTurnCardInHud(hud({ raised: [slot], edge })), slot);
+      assert.equal(detectTurnCardInHud(hud({ raised: [slot], crests: [0, 1, 2, 3], edge })), slot);
+    }
+  }
+});
+
+test('does not mistake an idle crest or two raised slots for a unique turn', () => {
+  assert.equal(detectTurnCardInHud(hud({ crests: [2] })), null);
+  assert.equal(detectTurnCardInHud(hud({ raised: [0, 3] })), null);
+});
+
+test('does not select a slot when there is no HUD', () => {
+  assert.equal(detectTurnCardInHud({ width: 709, height: 80, data: new Uint8ClampedArray(709 * 80 * 4) }), null);
+});

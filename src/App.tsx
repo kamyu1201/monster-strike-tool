@@ -1,5 +1,6 @@
 import { useState, useMemo, useCallback, useRef } from 'react';
 import type { Point, BlockRatio, Rect } from './types';
+import { detectTurnCard } from './lib/detectTurnCard';
 import { PLAYER_LABELS, findPlayerLabels } from './lib/findPlayerLabels';
 import { calcStageBounds, type StageRatios } from './lib/stageBounds';
 import { blockRatiosToRects, pointToBlockRatio, findBlockAtPoint } from './lib/blockUtils';
@@ -59,6 +60,8 @@ function App() {
   const [reverseShotMode, setReverseShotMode] = useState(false);
   const [showBounds, setShowBounds] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [selectedLabel, setSelectedLabel] = useState<number | null>(null);
+  const imageLoadVersion = useRef(0);
   const [labelStatus, setLabelStatus] = useState('');
   const detectionVersion = useRef(0);
   const detectionCache = useRef<{
@@ -107,24 +110,61 @@ function App() {
     blockRects,
   );
 
+  const selectLabel = useCallback(async (image: HTMLImageElement, stage: Rect, index: number) => {
+    const request = ++detectionVersion.current;
+    const label = PLAYER_LABELS[index];
+    setLabelStatus(`${label} を検索中…`);
+    let cache = detectionCache.current;
+    if (!cache || cache.image !== image || cache.stage.x !== stage.x || cache.stage.y !== stage.y ||
+        cache.stage.width !== stage.width || cache.stage.height !== stage.height) {
+      cache = { image, stage, promise: findPlayerLabels(image, stage) };
+      detectionCache.current = cache;
+    }
+    try {
+      const positions = await cache.promise;
+      if (request !== detectionVersion.current) return;
+      const position = positions[index];
+      if (position) {
+        setCharacterPos(position);
+        setSelectedLabel(index);
+        setLabelStatus(`${label} を検出`);
+      } else {
+        setLabelStatus(`${label} が見つかりません`);
+      }
+    } catch {
+      if (detectionCache.current === cache) detectionCache.current = null;
+      if (request === detectionVersion.current) setLabelStatus('検出できませんでした');
+    }
+  }, []);
+
   const handleImageLoad = useCallback((img: HTMLImageElement) => {
     cancelLabelSelection();
     detectionCache.current = null;
     setImage(img);
     setCharacterPos(null);
+    setSelectedLabel(null);
     setAngle(DEFAULT_ANGLE);
     setReflectionCount(DEFAULT_REFLECTION_COUNT);
     setLineLengthRatio(DEFAULT_LINE_LENGTH_RATIO);
-  }, [cancelLabelSelection]);
+    const index = detectTurnCard(img);
+    if (index !== null) {
+      setSelectedLabel(index);
+      const stage = calcStageBounds(img.naturalWidth, img.naturalHeight, stageRatios);
+      void selectLabel(img, stage, index);
+    }
+  }, [cancelLabelSelection, selectLabel, stageRatios]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     cancelLabelSelection();
+    const load = ++imageLoadVersion.current;
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
-      img.onload = () => handleImageLoad(img);
+      img.onload = () => {
+        if (load === imageLoadVersion.current) handleImageLoad(img);
+      };
       img.src = reader.result as string;
     };
     reader.readAsDataURL(file);
@@ -150,6 +190,7 @@ function App() {
     }
 
     cancelLabelSelection();
+    setSelectedLabel(null);
     setCharacterPos(point);
   }, [stageBounds, blockEditMode, blockRatios, cancelLabelSelection]);
 
@@ -187,31 +228,10 @@ function App() {
     });
   }, [cancelLabelSelection]);
 
-  const handleLabelSelect = useCallback(async (index: number) => {
+  const handleLabelSelect = (index: number) => {
     if (!image || !stageBounds || blockEditMode) return;
-    const request = ++detectionVersion.current;
-    const label = PLAYER_LABELS[index];
-    setLabelStatus(`${label} を検索中…`);
-    if (detectionCache.current?.image !== image || detectionCache.current?.stage !== stageBounds) {
-      const promise = findPlayerLabels(image, stageBounds);
-      detectionCache.current = { image, stage: stageBounds, promise };
-    }
-    const cache = detectionCache.current;
-    try {
-      const positions = await cache.promise;
-      if (request !== detectionVersion.current) return;
-      const position = positions[index];
-      if (position) {
-        setCharacterPos(position);
-        setLabelStatus(`${label} を検出`);
-      } else {
-        setLabelStatus(`${label} が見つかりません`);
-      }
-    } catch {
-      if (detectionCache.current === cache) detectionCache.current = null;
-      if (request === detectionVersion.current) setLabelStatus('検出できませんでした');
-    }
-  }, [image, stageBounds, blockEditMode]);
+    void selectLabel(image, stageBounds, index);
+  };
 
   const handleBlockEditModeChange = useCallback((mode: boolean) => {
     cancelLabelSelection();
@@ -295,6 +315,7 @@ function App() {
             onAngleDelta={handleAngleDelta}
             onPosDelta={handlePosDelta}
             labelStatus={labelStatus}
+            selectedLabel={selectedLabel}
             onLabelSelect={handleLabelSelect}
             onReflectionCountChange={setReflectionCount}
             onBlocksChange={setBlockRatios}

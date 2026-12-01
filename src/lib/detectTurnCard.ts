@@ -1,81 +1,66 @@
-import {
-  CARD_REGION_TOP_RATIO,
-  CARD_REGION_BOTTOM_RATIO,
-  CARD_COUNT,
-  CARD_PADDING_RATIO,
-} from '../constants';
+// Normalize to the width used to measure the portrait strip. The horizontal
+// geometry is relative to image width; the vertical position is found from the UI.
+const SCAN_WIDTH = 709;
+const HUD_TOP = 0.63;
+const HUD_BOTTOM = 0.81;
+const SLOT_LEFT = 12;
+const SLOT_WIDTH = 134;
+const SLOT_INSET = 18;
+const SLOT_COUNT = 4;
 
-/**
- * Detect which of the 4 bottom cards is raised (= current turn).
- *
- * The active card is shifted up by ~2-3% of screen height.
- * We sample a thin strip above the normal card top for each slot.
- * The slot with the most non-background content is the raised card.
- */
-export function detectTurnCard(
-  image: HTMLImageElement,
-): number | null {
+function isGold(r: number, g: number, b: number) {
+  return r >= 160 && g >= 90 && r - b >= 80 && g - b >= 60 && r >= g - 10;
+}
+
+/** Inspect the normalized HUD crop, where the four portraits sit below the HP bar. */
+export function detectTurnCardInHud({ width, height, data }: ImageData): number | null {
+  if (width !== SCAN_WIDTH) return null;
+  const goldAt = (x: number, y: number) => {
+    const i = (y * width + x) * 4;
+    return isGold(data[i], data[i + 1], data[i + 2]);
+  };
+  const goldByRow = Array.from({ length: height }, (_, y) =>
+    Array.from({ length: SLOT_COUNT }, (_, slot) => {
+      const left = SLOT_LEFT + slot * SLOT_WIDTH + SLOT_INSET;
+      const sampleWidth = SLOT_WIDTH - 2 * SLOT_INSET;
+      let gold = 0;
+      for (let x = left; x < left + sampleWidth; x += 2) gold += Number(goldAt(x, y));
+      return gold / (sampleWidth / 2);
+    }),
+  );
+  const candidates = new Set<number>();
+  for (let y = 7; y < height - 3; y++) {
+    // The normal portrait edge is a shared transition from the gold HUD
+    // background to a dark frame. Both outside margins remain gold.
+    if (![y - 4, y + 2].every((row) => goldAt(6, row) && goldAt(555, row))) continue;
+    const scores = goldByRow[y].map((_, slot) =>
+      (goldByRow[y - 6][slot] + goldByRow[y - 5][slot] + goldByRow[y - 4][slot]) / 3,
+    );
+    const normalSlots = scores.filter((score, slot) =>
+      score >= 0.78 && goldByRow[y + 1][slot] <= 0.22 && goldByRow[y + 2][slot] <= 0.22,
+    );
+    if (normalSlots.length < 3) continue;
+
+    // Above the shared edge, only the raised portrait substantially interrupts
+    // the gold strip. A non-active soul crest may interrupt the bottom rows,
+    // so sample above them and require a clear gap from all three peers.
+    const [lowest, next] = [...scores].sort((a, b) => a - b);
+    if (lowest <= 0.6 && next - lowest >= 0.28) candidates.add(scores.indexOf(lowest));
+  }
+  return candidates.size === 1 ? [...candidates][0] : null;
+}
+
+export function detectTurnCard(image: HTMLImageElement): number | null {
+  const { naturalWidth, naturalHeight } = image;
+  if (!naturalWidth || naturalHeight < naturalWidth) return null;
+  const top = Math.floor(naturalHeight * HUD_TOP);
+  const sourceHeight = Math.ceil(naturalHeight * HUD_BOTTOM) - top;
+  const height = Math.round(sourceHeight * SCAN_WIDTH / naturalWidth);
   const canvas = document.createElement('canvas');
-  const w = image.naturalWidth;
-  const h = image.naturalHeight;
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-  ctx.drawImage(image, 0, 0);
-
-  const cardTop = Math.round(h * CARD_REGION_TOP_RATIO);
-  const cardBottom = Math.round(h * CARD_REGION_BOTTOM_RATIO);
-  const cardHeight = cardBottom - cardTop;
-  const stripWidth = Math.round(w * (1 - 2 * CARD_PADDING_RATIO) / CARD_COUNT);
-  const padLeft = Math.round(w * CARD_PADDING_RATIO);
-
-  // Sample a strip just above the normal card top position.
-  // The raised card will have card content in this strip; others won't.
-  const probeHeight = Math.round(cardHeight * 0.25);
-  const probeTop = cardTop - probeHeight;
-
-  const scores: number[] = [];
-
-  for (let i = 0; i < CARD_COUNT; i++) {
-    const x = padLeft + i * stripWidth;
-    // Sample the center portion of each card slot
-    const innerPad = Math.round(stripWidth * 0.15);
-    const sampleX = x + innerPad;
-    const sampleW = stripWidth - 2 * innerPad;
-
-    const data = ctx.getImageData(sampleX, probeTop, sampleW, probeHeight).data;
-
-    // Calculate average brightness and color variance
-    let totalBrightness = 0;
-    let totalVariance = 0;
-    const pixelCount = sampleW * probeHeight;
-
-    for (let p = 0; p < data.length; p += 4) {
-      const r = data[p];
-      const g = data[p + 1];
-      const b = data[p + 2];
-      const brightness = (r + g + b) / 3;
-      totalBrightness += brightness;
-      // Color variance = how different r,g,b are from each other
-      const mean = brightness;
-      totalVariance += Math.abs(r - mean) + Math.abs(g - mean) + Math.abs(b - mean);
-    }
-
-    // Score: combine brightness and color variance
-    // The raised card has colorful character art, while non-raised area is dark
-    const avgBrightness = totalBrightness / pixelCount;
-    const avgVariance = totalVariance / pixelCount;
-    scores.push(avgBrightness + avgVariance * 0.5);
-  }
-
-  // The raised card should have a significantly higher score
-  const maxScore = Math.max(...scores);
-  const secondMax = [...scores].sort((a, b) => b - a)[1];
-
-  // Require the top score to be at least 30% above the second
-  if (maxScore < 30 || maxScore < secondMax * 1.3) {
-    return null; // Can't confidently determine
-  }
-
-  return scores.indexOf(maxScore);
+  canvas.width = SCAN_WIDTH;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(image, 0, top, naturalWidth, sourceHeight, 0, 0, SCAN_WIDTH, height);
+  return detectTurnCardInHud(ctx.getImageData(0, 0, SCAN_WIDTH, height));
 }

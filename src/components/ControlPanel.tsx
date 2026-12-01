@@ -14,6 +14,7 @@ interface Props {
   onAngleDelta: (delta: number) => void;
   onPosDelta: (dx: number, dy: number) => void;
   labelStatus: string;
+  selectedLabel: number | null;
   onLabelSelect: (index: number) => void;
   onReflectionCountChange: (count: number) => void;
   onBlocksChange: (blocks: BlockRatio[]) => void;
@@ -32,6 +33,7 @@ export function ControlPanel({
   onAngleDelta,
   onPosDelta,
   labelStatus,
+  selectedLabel,
   onLabelSelect,
   onReflectionCountChange,
   onBlocksChange,
@@ -229,7 +231,10 @@ export function ControlPanel({
                 type="button"
                 disabled={blockEditMode}
                 onClick={() => onLabelSelect(index)}
-                className="h-8 w-6 min-[360px]:w-8 rounded bg-indigo-700 text-[10px] min-[360px]:text-xs font-bold text-white active:bg-indigo-500 disabled:opacity-40"
+                aria-pressed={selectedLabel === index}
+                className={`h-8 w-6 min-[360px]:w-8 rounded text-[10px] min-[360px]:text-xs font-bold active:bg-indigo-500 disabled:opacity-40 ${
+                  selectedLabel === index ? 'bg-yellow-400 text-gray-950' : 'bg-indigo-700 text-white'
+                }`}
               >
                 {label}
               </button>
