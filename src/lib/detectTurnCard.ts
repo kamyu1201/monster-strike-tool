@@ -36,6 +36,7 @@ export function detectTurnCardInHud({ width, height, data }: ImageData): number 
   const candidates = new Set<number>();
   const fallbackCandidates = new Set<number>();
   const multiOrnamentCandidates = new Set<number>();
+  const alignedCandidates = new Set<number>();
   for (let y = 7; y < height - 3; y++) {
     // The normal portrait edge is a shared transition from the gold HUD
     // background to a dark frame. Both outside margins remain gold.
@@ -52,11 +53,17 @@ export function detectTurnCardInHud({ width, height, data }: ImageData): number 
     let normalEdges = 0;
     let ornamentEdges = 0;
     let clearDrops = 0;
+    let alignedDrops = 0;
+    let darkEdges = 0;
     for (const [slot, above] of scores.entries()) {
       if (slot === raised || above < 0.78) continue;
       const [first, second] = [goldByRow[y + 1][slot], goldByRow[y + 2][slot]];
       const below = Math.max(first, second);
       const averageBelow = (first + second) / 2;
+      if (above >= 0.92 && averageBelow <= 0.40 && below <= 0.45 && above - averageBelow >= 0.54) {
+        alignedDrops++;
+        if (averageBelow <= 0.24) darkEdges++;
+      }
       if (above >= 0.86 && below <= 0.35 && averageBelow <= 0.30 && above - averageBelow >= 0.56) {
         clearDrops++;
       }
@@ -77,10 +84,16 @@ export function detectTurnCardInHud({ width, height, data }: ImageData): number 
       // With several gold frames, require strong aligned drops from every
       // non-active portrait and a clearly raised card before using this fallback.
       multiOrnamentCandidates.add(raised);
+    } else if (centerMargins && darkEdges >= 2 && alignedDrops === 3 && lowest <= 0.28 &&
+        Math.max(goldByRow[y + 1][raised], goldByRow[y + 2][raised]) <= 0.24) {
+      // Resampling can spread gold from an ornament into an adjacent row.
+      // Use this only if all three edges align and two stay mostly dark.
+      alignedCandidates.add(raised);
     }
   }
   const matches = candidates.size > 0 ? candidates
-    : fallbackCandidates.size > 0 ? fallbackCandidates : multiOrnamentCandidates;
+    : fallbackCandidates.size > 0 ? fallbackCandidates
+    : multiOrnamentCandidates.size > 0 ? multiOrnamentCandidates : alignedCandidates;
   return matches.size === 1 ? [...matches][0] : null;
 }
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { detectTurnCardInHud } from '../src/lib/detectTurnCard.ts';
 
-function hud({ raised = [], crests = [], ornaments = [], unevenOrnaments = [], compactOrnaments = [], glare = false, edge = 40 } = {}) {
+function hud({ raised = [], crests = [], ornaments = [], unevenOrnaments = [], compactOrnaments = [], softEdges = [], wideOrnaments = [], glare = false, edge = 40 } = {}) {
   const width = 709;
   const height = 80;
   const data = new Uint8ClampedArray(width * height * 4);
@@ -17,6 +17,12 @@ function hud({ raised = [], crests = [], ornaments = [], unevenOrnaments = [], c
     const left = 12 + slot * 134;
     const top = edge - (raised.includes(slot) ? 6 : 0);
     paint(left, left + 134, top, edge + 10, [25, 20, 17, 255]);
+    if (softEdges.includes(slot)) {
+      paint(left + 18, left + 40, top, edge + 10, [246, 194, 24, 255]);
+    }
+    if (wideOrnaments.includes(slot)) {
+      paint(left + 18, left + 56, top, edge + 10, [246, 194, 24, 255]);
+    }
     if (compactOrnaments.includes(slot)) {
       paint(left + 18, left + 46, top, edge + 10, [246, 194, 24, 255]);
     }
@@ -80,4 +86,10 @@ test('allows two gold frame edges only with a clearly raised card and a clean ed
   }
   assert.equal(detectTurnCardInHud(hud({ compactOrnaments: [0, 2] })), null);
   assert.equal(detectTurnCardInHud(hud({ raised: [1], compactOrnaments: [0, 2, 3] })), null);
+});
+
+test('uses aligned drops when resampling blurs gold along one strong edge', () => {
+  assert.equal(detectTurnCardInHud(hud({ raised: [2], softEdges: [1], wideOrnaments: [3] })), 2);
+  assert.equal(detectTurnCardInHud(hud({ softEdges: [1], wideOrnaments: [3] })), null);
+  assert.equal(detectTurnCardInHud(hud({ raised: [0, 2], softEdges: [1], wideOrnaments: [3] })), null);
 });
