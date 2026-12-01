@@ -29,6 +29,7 @@ export function detectTurnCardInHud({ width, height, data }: ImageData): number 
     }),
   );
   const candidates = new Set<number>();
+  const ornamentCandidates = new Set<number>();
   for (let y = 7; y < height - 3; y++) {
     // The normal portrait edge is a shared transition from the gold HUD
     // background to a dark frame. Both outside margins remain gold.
@@ -36,18 +37,27 @@ export function detectTurnCardInHud({ width, height, data }: ImageData): number 
     const scores = goldByRow[y].map((_, slot) =>
       (goldByRow[y - 6][slot] + goldByRow[y - 5][slot] + goldByRow[y - 4][slot]) / 3,
     );
-    const normalSlots = scores.filter((score, slot) =>
-      score >= 0.78 && goldByRow[y + 1][slot] <= 0.22 && goldByRow[y + 2][slot] <= 0.22,
-    );
-    if (normalSlots.length < 3) continue;
-
-    // Above the shared edge, only the raised portrait substantially interrupts
-    // the gold strip. A non-active soul crest may interrupt the bottom rows,
-    // so sample above them and require a clear gap from all three peers.
     const [lowest, next] = [...scores].sort((a, b) => a - b);
-    if (lowest <= 0.6 && next - lowest >= 0.28) candidates.add(scores.indexOf(lowest));
+    if (lowest > 0.6 || next - lowest < 0.28) continue;
+    const raised = scores.indexOf(lowest);
+    let normalEdges = 0;
+    let ornamentEdges = 0;
+    for (const [slot, above] of scores.entries()) {
+      if (slot === raised || above < 0.78) continue;
+      const below = Math.max(goldByRow[y + 1][slot], goldByRow[y + 2][slot]);
+      if (below <= 0.22) {
+        normalEdges++;
+      } else if (below <= 0.34 && above - below >= 0.5) {
+        // A gold crest can cover part of a non-active portrait's top edge.
+        // Accept one such edge only when the other two match cleanly.
+        ornamentEdges++;
+      }
+    }
+    if (normalEdges === 3) candidates.add(raised);
+    else if (normalEdges === 2 && ornamentEdges === 1) ornamentCandidates.add(raised);
   }
-  return candidates.size === 1 ? [...candidates][0] : null;
+  const matches = candidates.size > 0 ? candidates : ornamentCandidates;
+  return matches.size === 1 ? [...matches][0] : null;
 }
 
 export function detectTurnCard(image: HTMLImageElement): number | null {

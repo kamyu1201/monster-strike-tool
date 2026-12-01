@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { detectTurnCardInHud } from '../src/lib/detectTurnCard.ts';
 
-function hud({ raised = [], crests = [], edge = 40 } = {}) {
+function hud({ raised = [], crests = [], ornaments = [], edge = 40 } = {}) {
   const width = 709;
   const height = 80;
   const data = new Uint8ClampedArray(width * height * 4);
@@ -16,6 +16,9 @@ function hud({ raised = [], crests = [], edge = 40 } = {}) {
     const left = 12 + slot * 134;
     const top = edge - (raised.includes(slot) ? 6 : 0);
     paint(left, left + 134, top, edge + 10, [25, 20, 17, 255]);
+    if (ornaments.includes(slot)) {
+      paint(left + 18, left + 50, top, edge + 10, [246, 194, 24, 255]);
+    }
     if (crests.includes(slot)) {
       paint(left + 56, left + 78, top - 5, top, [90, 65, 36, 255]);
     }
@@ -39,4 +42,16 @@ test('does not mistake an idle crest or two raised slots for a unique turn', () 
 
 test('does not select a slot when there is no HUD', () => {
   assert.equal(detectTurnCardInHud({ width: 709, height: 80, data: new Uint8ClampedArray(709 * 80 * 4) }), null);
+});
+
+test('finds a raised portrait beside one gold ornament crossing the top edge', () => {
+  for (let slot = 0; slot < 4; slot++) {
+    assert.equal(detectTurnCardInHud(hud({ raised: [slot], ornaments: [(slot + 3) % 4] })), slot);
+  }
+});
+
+test('does not guess from ornaments or two obstructed normal edges', () => {
+  assert.equal(detectTurnCardInHud(hud({ ornaments: [3] })), null);
+  assert.equal(detectTurnCardInHud(hud({ raised: [0], ornaments: [2, 3] })), null);
+  assert.equal(detectTurnCardInHud(hud({ raised: [0, 1], ornaments: [3] })), null);
 });
