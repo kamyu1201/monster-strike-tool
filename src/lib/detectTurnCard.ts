@@ -28,12 +28,20 @@ export function detectTurnCardInHud({ width, height, data }: ImageData): number 
       return gold / (sampleWidth / 2);
     }),
   );
+  const marginIsGold = (center: number, row: number) => {
+    let gold = 0;
+    for (let x = center - 4; x <= center + 4; x++) gold += Number(goldAt(x, row));
+    return gold >= 5;
+  };
   const candidates = new Set<number>();
-  const ornamentCandidates = new Set<number>();
+  const fallbackCandidates = new Set<number>();
   for (let y = 7; y < height - 3; y++) {
     // The normal portrait edge is a shared transition from the gold HUD
     // background to a dark frame. Both outside margins remain gold.
-    if (![y - 4, y + 2].every((row) => goldAt(6, row) && goldAt(555, row))) continue;
+    const marginRows = [y - 4, y + 2];
+    const centerMargins = marginRows.every((row) => goldAt(6, row) && goldAt(555, row));
+    // Sample small bands so a glow washing out one pixel does not hide the HUD.
+    if (!centerMargins && !marginRows.every((row) => marginIsGold(6, row) && marginIsGold(556, row))) continue;
     const scores = goldByRow[y].map((_, slot) =>
       (goldByRow[y - 6][slot] + goldByRow[y - 5][slot] + goldByRow[y - 4][slot]) / 3,
     );
@@ -44,19 +52,24 @@ export function detectTurnCardInHud({ width, height, data }: ImageData): number 
     let ornamentEdges = 0;
     for (const [slot, above] of scores.entries()) {
       if (slot === raised || above < 0.78) continue;
-      const below = Math.max(goldByRow[y + 1][slot], goldByRow[y + 2][slot]);
+      const [first, second] = [goldByRow[y + 1][slot], goldByRow[y + 2][slot]];
+      const below = Math.max(first, second);
+      const averageBelow = (first + second) / 2;
       if (below <= 0.22) {
         normalEdges++;
-      } else if (below <= 0.34 && above - below >= 0.5) {
-        // A gold crest can cover part of a non-active portrait's top edge.
+      } else if (below <= 0.40 && averageBelow <= 0.34 && above - averageBelow >= 0.5) {
+        // A gold crest can cover more of one row than the next.
         // Accept one such edge only when the other two match cleanly.
         ornamentEdges++;
       }
     }
-    if (normalEdges === 3) candidates.add(raised);
-    else if (normalEdges === 2 && ornamentEdges === 1) ornamentCandidates.add(raised);
+    if (normalEdges === 3) {
+      (centerMargins ? candidates : fallbackCandidates).add(raised);
+    } else if (centerMargins && normalEdges === 2 && ornamentEdges === 1) {
+      fallbackCandidates.add(raised);
+    }
   }
-  const matches = candidates.size > 0 ? candidates : ornamentCandidates;
+  const matches = candidates.size > 0 ? candidates : fallbackCandidates;
   return matches.size === 1 ? [...matches][0] : null;
 }
 

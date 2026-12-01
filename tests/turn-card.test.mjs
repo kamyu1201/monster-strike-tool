@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { detectTurnCardInHud } from '../src/lib/detectTurnCard.ts';
 
-function hud({ raised = [], crests = [], ornaments = [], edge = 40 } = {}) {
+function hud({ raised = [], crests = [], ornaments = [], unevenOrnaments = [], glare = false, edge = 40 } = {}) {
   const width = 709;
   const height = 80;
   const data = new Uint8ClampedArray(width * height * 4);
@@ -12,10 +12,15 @@ function hud({ raised = [], crests = [], ornaments = [], edge = 40 } = {}) {
     }
   };
   paint(0, 560, edge - 15, edge + 10, [246, 194, 24, 255]);
+  if (glare) paint(555, 556, edge - 15, edge + 10, [255, 255, 255, 255]);
   for (let slot = 0; slot < 4; slot++) {
     const left = 12 + slot * 134;
     const top = edge - (raised.includes(slot) ? 6 : 0);
     paint(left, left + 134, top, edge + 10, [25, 20, 17, 255]);
+    if (unevenOrnaments.includes(slot)) {
+      paint(left + 18, left + 46, top, top + 1, [246, 194, 24, 255]);
+      paint(left + 18, left + 54, top + 1, edge + 10, [246, 194, 24, 255]);
+    }
     if (ornaments.includes(slot)) {
       paint(left + 18, left + 50, top, edge + 10, [246, 194, 24, 255]);
     }
@@ -54,4 +59,13 @@ test('does not guess from ornaments or two obstructed normal edges', () => {
   assert.equal(detectTurnCardInHud(hud({ ornaments: [3] })), null);
   assert.equal(detectTurnCardInHud(hud({ raised: [0], ornaments: [2, 3] })), null);
   assert.equal(detectTurnCardInHud(hud({ raised: [0, 1], ornaments: [3] })), null);
+});
+
+test('handles a gold ornament that is wider on one scan row', () => {
+  assert.equal(detectTurnCardInHud(hud({ raised: [2], unevenOrnaments: [3] })), 2);
+});
+
+test('finds the HUD despite glare on one margin pixel without guessing a turn', () => {
+  assert.equal(detectTurnCardInHud(hud({ raised: [3], glare: true })), 3);
+  assert.equal(detectTurnCardInHud(hud({ glare: true })), null);
 });
