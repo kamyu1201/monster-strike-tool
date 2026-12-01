@@ -35,6 +35,7 @@ export function detectTurnCardInHud({ width, height, data }: ImageData): number 
   };
   const candidates = new Set<number>();
   const fallbackCandidates = new Set<number>();
+  const multiOrnamentCandidates = new Set<number>();
   for (let y = 7; y < height - 3; y++) {
     // The normal portrait edge is a shared transition from the gold HUD
     // background to a dark frame. Both outside margins remain gold.
@@ -50,11 +51,15 @@ export function detectTurnCardInHud({ width, height, data }: ImageData): number 
     const raised = scores.indexOf(lowest);
     let normalEdges = 0;
     let ornamentEdges = 0;
+    let clearDrops = 0;
     for (const [slot, above] of scores.entries()) {
       if (slot === raised || above < 0.78) continue;
       const [first, second] = [goldByRow[y + 1][slot], goldByRow[y + 2][slot]];
       const below = Math.max(first, second);
       const averageBelow = (first + second) / 2;
+      if (above >= 0.86 && below <= 0.35 && averageBelow <= 0.30 && above - averageBelow >= 0.56) {
+        clearDrops++;
+      }
       if (below <= 0.22) {
         normalEdges++;
       } else if (below <= 0.40 && averageBelow <= 0.34 && above - averageBelow >= 0.5) {
@@ -67,9 +72,15 @@ export function detectTurnCardInHud({ width, height, data }: ImageData): number 
       (centerMargins ? candidates : fallbackCandidates).add(raised);
     } else if (centerMargins && normalEdges === 2 && ornamentEdges === 1) {
       fallbackCandidates.add(raised);
+    } else if (centerMargins && normalEdges >= 1 && clearDrops === 3 && lowest <= 0.12 &&
+        Math.max(goldByRow[y + 1][raised], goldByRow[y + 2][raised]) <= 0.15) {
+      // With several gold frames, require strong aligned drops from every
+      // non-active portrait and a clearly raised card before using this fallback.
+      multiOrnamentCandidates.add(raised);
     }
   }
-  const matches = candidates.size > 0 ? candidates : fallbackCandidates;
+  const matches = candidates.size > 0 ? candidates
+    : fallbackCandidates.size > 0 ? fallbackCandidates : multiOrnamentCandidates;
   return matches.size === 1 ? [...matches][0] : null;
 }
 
