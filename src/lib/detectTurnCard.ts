@@ -1,3 +1,5 @@
+import { detectTurnBadge } from './detectTurnBadge.ts';
+
 // Normalize to the width used to measure the portrait strip. The horizontal
 // geometry is relative to image width; the vertical position is found from the UI.
 const SCAN_WIDTH = 709;
@@ -13,8 +15,11 @@ function isGold(r: number, g: number, b: number) {
 }
 
 /** Inspect the normalized HUD crop, where the four portraits sit below the HP bar. */
-export function detectTurnCardInHud({ width, height, data }: ImageData): number | null {
+export function detectTurnCardInHud(hud: ImageData): number | null {
+  const { width, height, data } = hud;
   if (width !== SCAN_WIDTH) return null;
+  const badgeTurn = detectTurnBadge(hud);
+  if (badgeTurn !== null) return badgeTurn;
   const goldAt = (x: number, y: number) => {
     const i = (y * width + x) * 4;
     return isGold(data[i], data[i + 1], data[i + 2]);
