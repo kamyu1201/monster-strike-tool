@@ -25,6 +25,14 @@ function isRed(r: number, g: number, b: number) {
   return r >= 112 && r - g >= 47 && r - b >= 38 && g < 145;
 }
 
+function isBlue(r: number, g: number, b: number) {
+  return r <= 100 && b >= 64 && g - r >= 12 && b - g >= 27;
+}
+
+function isBlueOutline(r: number, g: number, b: number) {
+  return r >= 155 && g >= 170 && b >= 195 && b - r <= 82 && g - b <= 18 && r - g <= 12;
+}
+
 function isWhite(r: number, g: number, b: number) {
   return Math.min(r, g, b) >= 160 && Math.max(r, g, b) - Math.min(r, g, b) <= 58;
 }
@@ -73,30 +81,30 @@ async function loadTemplate(label: PlayerLabel) {
 let templatesPromise: Promise<Template[][]> | undefined;
 
 function scan(
-  width: number, height: number, reds: Uint8Array, whites: Uint8Array, template: Template,
+  width: number, height: number, fills: Uint8Array, whites: Uint8Array, template: Template,
 ): Match[] {
   const { red, white } = template;
-  const redOffsets = red.map(({ x, y }) => y * width + x);
+  const fillOffsets = red.map(({ x, y }) => y * width + x);
   const whiteOffsets = white.map(({ x, y }) => y * width + x);
-  const anchors = [0.2, 0.5, 0.78].map((q) => redOffsets[Math.floor(redOffsets.length * q)]);
+  const anchors = [0.2, 0.5, 0.78].map((q) => fillOffsets[Math.floor(fillOffsets.length * q)]);
   const nearby = (mask: Uint8Array, i: number) =>
     mask[i] || mask[i - 1] || mask[i + 1] || mask[i - width] || mask[i + width] || 0;
   const scoreAt = (x: number, y: number) => {
     const i = y * width + x;
-    let redMatches = 0;
-    for (const p of redOffsets) {
-      if (reds[i + p]) redMatches++;
-      else if (nearby(reds, i + p)) redMatches += 0.45;
+    let fillMatches = 0;
+    for (const p of fillOffsets) {
+      if (fills[i + p]) fillMatches++;
+      else if (nearby(fills, i + p)) fillMatches += 0.45;
     }
-    const redScore = redMatches / red.length;
-    if (redScore < 0.62) return 0;
+    const fillScore = fillMatches / red.length;
+    if (fillScore < 0.62) return 0;
     let whiteMatches = 0;
     for (const p of whiteOffsets) {
       if (whites[i + p]) whiteMatches++;
       else if (nearby(whites, i + p)) whiteMatches += 0.45;
     }
     const whiteScore = whiteMatches / white.length;
-    return whiteScore >= 0.40 ? redScore * 0.72 + whiteScore * 0.28 : 0;
+    return whiteScore >= 0.40 ? fillScore * 0.72 + whiteScore * 0.28 : 0;
   };
   const best: Match[] = [];
   const keep = (x: number, y: number, score: number) => {
@@ -116,8 +124,8 @@ function scan(
   for (let y = 0; y <= maxY; y += 2) {
     for (let x = 0; x <= maxX; x += 2) {
       const i = y * width + x;
-      if (nearby(reds, i + anchors[0]) + nearby(reds, i + anchors[1]) +
-        nearby(reds, i + anchors[2]) < 2) continue;
+      if (nearby(fills, i + anchors[0]) + nearby(fills, i + anchors[1]) +
+        nearby(fills, i + anchors[2]) < 2) continue;
       keep(x, y, scoreAt(x, y));
     }
   }
@@ -150,32 +158,42 @@ export async function findPlayerLabels(image: HTMLImageElement, stage: Rect) {
   const { data } = ctx.getImageData(0, 0, SCAN_WIDTH, height);
   const reds = new Uint8Array(SCAN_WIDTH * height);
   const whites = new Uint8Array(reds.length);
+  const blues = new Uint8Array(reds.length);
+  const blueOutlines = new Uint8Array(reds.length);
   for (let i = 0; i < reds.length; i++) {
     const p = i * 4;
     reds[i] = Number(isRed(data[p], data[p + 1], data[p + 2]));
     whites[i] = Number(isWhite(data[p], data[p + 1], data[p + 2]));
+    blues[i] = Number(isBlue(data[p], data[p + 1], data[p + 2]));
+    blueOutlines[i] = Number(isBlueOutline(data[p], data[p + 1], data[p + 2]));
   }
-  const candidates = allTemplates.flatMap((templates, index) => templates.flatMap((template) =>
-    scan(SCAN_WIDTH, height, reds, whites, template).map((p) => ({ ...p, index }))))
-    .sort((a, b) => b.score - a.score);
+  const candidatesFor = (fill: Uint8Array, outline: Uint8Array, skip: (index: number) => boolean) =>
+    allTemplates.flatMap((templates, index) => skip(index) ? [] : templates.flatMap((template) =>
+      scan(SCAN_WIDTH, height, fill, outline, template).map((p) => ({ ...p, index }))))
+      .sort((a, b) => b.score - a.score);
   const result: Array<Point | undefined> = [];
-  const used: typeof candidates = [];
+  const used: Array<Match> = [];
   // Compare centers across template sizes so a second label cannot claim the same glyph.
   const close = (a: Match, b: Match) =>
     Math.abs(a.x + a.template.width / 2 - b.x - b.template.width / 2) < 20 &&
     Math.abs(a.y + a.template.height / 2 - b.y - b.template.height / 2) < 14;
-  for (const candidate of candidates) {
-    if (candidate.score < 0.73 || result[candidate.index] ||
-      used.some((p) => close(p, candidate))) continue;
-    const { x, y, template } = candidate;
-    const adjustment = LABEL_ADJUSTMENT[PLAYER_LABELS[candidate.index]];
-    const centerX = (x + template.width / 2) / ratio + (adjustment?.x ?? 0);
-    const centerY = top + (y + template.height / 2) / ratio + image.naturalWidth * 0.06 + (adjustment?.y ?? 0);
-    result[candidate.index] = {
-      x: Math.round(Math.max(stage.x, Math.min(stage.x + stage.width, centerX))),
-      y: Math.round(Math.max(stage.y, Math.min(stage.y + stage.height, centerY))),
-    };
-    used.push(candidate);
-  }
+  const collect = (candidates: ReturnType<typeof candidatesFor>, minScore: number) => {
+    for (const candidate of candidates) {
+      if (candidate.score < minScore || result[candidate.index] ||
+        used.some((p) => close(p, candidate))) continue;
+      const { x, y, template } = candidate;
+      const adjustment = LABEL_ADJUSTMENT[PLAYER_LABELS[candidate.index]];
+      const centerX = (x + template.width / 2) / ratio + (adjustment?.x ?? 0);
+      const centerY = top + (y + template.height / 2) / ratio + image.naturalWidth * 0.06 + (adjustment?.y ?? 0);
+      result[candidate.index] = {
+        x: Math.round(Math.max(stage.x, Math.min(stage.x + stage.width, centerX))),
+        y: Math.round(Math.max(stage.y, Math.min(stage.y + stage.height, centerY))),
+      };
+      used.push(candidate);
+    }
+  };
+  collect(candidatesFor(reds, whites, () => false), 0.73);
+  // Match shape against one fill color at a time; blue effects alone are not labels.
+  collect(candidatesFor(blues, blueOutlines, (index) => result[index] !== undefined), 0.78);
   return result;
 }
