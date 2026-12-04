@@ -139,6 +139,27 @@ function scan(
   return best;
 }
 
+type LabelMatch = Match & { index: number };
+
+export function selectPlayerLabelMatches(red: LabelMatch[], blue: LabelMatch[]): LabelMatch[] {
+  const close = (a: Match, b: Match) =>
+    Math.abs(a.x + a.template.width / 2 - b.x - b.template.width / 2) < 20 &&
+    Math.abs(a.y + a.template.height / 2 - b.y - b.template.height / 2) < 14;
+  const collect = (used: LabelMatch[], candidates: LabelMatch[], minScore: number) => {
+    for (const p of candidates) {
+      if (p.score < minScore || used.some((other) => other.index === p.index || close(other, p))) continue;
+      used.push(p);
+    }
+    return used;
+  };
+  const redMatches = collect([], red, 0.73);
+  const blueMatches = collect([], blue, 0.78);
+  // Three distinct blue labels, with at most one red match, indicate a blue
+  // field. Don't let red enemy art take a slot or act as a fallback there.
+  if (blueMatches.length >= 3 && redMatches.length <= 1) return collect([], blue, 0.76);
+  return collect(redMatches, blue, 0.78);
+}
+
 /** Finds the numbered labels in the screenshot, using only the app's own templates. */
 export async function findPlayerLabels(image: HTMLImageElement, stage: Rect) {
   const allTemplates = await (templatesPromise ??= Promise.all(PLAYER_LABELS.map(loadTemplate))
@@ -167,33 +188,21 @@ export async function findPlayerLabels(image: HTMLImageElement, stage: Rect) {
     blues[i] = Number(isBlue(data[p], data[p + 1], data[p + 2]));
     blueOutlines[i] = Number(isBlueOutline(data[p], data[p + 1], data[p + 2]));
   }
-  const candidatesFor = (fill: Uint8Array, outline: Uint8Array, skip: (index: number) => boolean) =>
-    allTemplates.flatMap((templates, index) => skip(index) ? [] : templates.flatMap((template) =>
+  const candidatesFor = (fill: Uint8Array, outline: Uint8Array) =>
+    allTemplates.flatMap((templates, index) => templates.flatMap((template) =>
       scan(SCAN_WIDTH, height, fill, outline, template).map((p) => ({ ...p, index }))))
       .sort((a, b) => b.score - a.score);
   const result: Array<Point | undefined> = [];
-  const used: Array<Match> = [];
-  // Compare centers across template sizes so a second label cannot claim the same glyph.
-  const close = (a: Match, b: Match) =>
-    Math.abs(a.x + a.template.width / 2 - b.x - b.template.width / 2) < 20 &&
-    Math.abs(a.y + a.template.height / 2 - b.y - b.template.height / 2) < 14;
-  const collect = (candidates: ReturnType<typeof candidatesFor>, minScore: number) => {
-    for (const candidate of candidates) {
-      if (candidate.score < minScore || result[candidate.index] ||
-        used.some((p) => close(p, candidate))) continue;
-      const { x, y, template } = candidate;
-      const adjustment = LABEL_ADJUSTMENT[PLAYER_LABELS[candidate.index]];
-      const centerX = (x + template.width / 2) / ratio + (adjustment?.x ?? 0);
-      const centerY = top + (y + template.height / 2) / ratio + image.naturalWidth * 0.06 + (adjustment?.y ?? 0);
-      result[candidate.index] = {
-        x: Math.round(Math.max(stage.x, Math.min(stage.x + stage.width, centerX))),
-        y: Math.round(Math.max(stage.y, Math.min(stage.y + stage.height, centerY))),
-      };
-      used.push(candidate);
-    }
-  };
-  collect(candidatesFor(reds, whites, () => false), 0.73);
-  // Match shape against one fill color at a time; blue effects alone are not labels.
-  collect(candidatesFor(blues, blueOutlines, (index) => result[index] !== undefined), 0.78);
+  for (const { x, y, template, index } of selectPlayerLabelMatches(
+    candidatesFor(reds, whites), candidatesFor(blues, blueOutlines),
+  )) {
+    const adjustment = LABEL_ADJUSTMENT[PLAYER_LABELS[index]];
+    const centerX = (x + template.width / 2) / ratio + (adjustment?.x ?? 0);
+    const centerY = top + (y + template.height / 2) / ratio + image.naturalWidth * 0.06 + (adjustment?.y ?? 0);
+    result[index] = {
+      x: Math.round(Math.max(stage.x, Math.min(stage.x + stage.width, centerX))),
+      y: Math.round(Math.max(stage.y, Math.min(stage.y + stage.height, centerY))),
+    };
+  }
   return result;
 }

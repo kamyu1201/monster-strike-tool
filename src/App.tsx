@@ -1,9 +1,10 @@
 import { useState, useMemo, useCallback, useRef } from 'react';
-import type { Point, BlockRatio, Rect } from './types';
+import type { Point, BlockRatio, Rect, PlacementTool } from './types';
 import { detectTurnCard } from './lib/detectTurnCard';
 import { PLAYER_LABELS, findPlayerLabels } from './lib/findPlayerLabels';
 import { calcStageBounds, type StageRatios } from './lib/stageBounds';
 import { blockRatiosToRects, pointToBlockRatio, findBlockAtPoint } from './lib/blockUtils';
+import { computeVisionPaths, findVisionAtPoint, visionRatiosToBases } from './lib/visionGeometry';
 import { useReflectionLine } from './hooks/useReflectionLine';
 import { StageCanvas } from './components/StageCanvas';
 import { ControlPanel } from './components/ControlPanel';
@@ -56,7 +57,8 @@ function App() {
   const [lineLengthRatio, setLineLengthRatio] = useState(DEFAULT_LINE_LENGTH_RATIO);
   const [stageRatios, setStageRatios] = useState<StageRatios>(loadSavedRatios);
   const [blockRatios, setBlockRatios] = useState<BlockRatio[]>([]);
-  const [blockEditMode, setBlockEditMode] = useState(false);
+  const [visionRatios, setVisionRatios] = useState<Point[]>([]);
+  const [editMode, setEditMode] = useState<PlacementTool | null>(null);
   const [reverseShotMode, setReverseShotMode] = useState(false);
   const [showBounds, setShowBounds] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -100,6 +102,12 @@ function App() {
     lineLength,
     blockRects,
   );
+
+  const visionBases = useMemo(() =>
+    stageBounds ? visionRatiosToBases(visionRatios, stageBounds) : [], [stageBounds, visionRatios]);
+  const vision = useMemo(() => stageBounds
+    ? computeVisionPaths(segments, visionBases, stageBounds, blockRects)
+    : { source: null, paths: [] }, [segments, visionBases, stageBounds, blockRects]);
 
   const reverseSegments = useReflectionLine(
     reverseShotMode ? characterPos : null,
@@ -177,14 +185,16 @@ function App() {
     const { x, y, width, height } = stageBounds;
     if (point.x < x || point.x > x + width || point.y < y || point.y > y + height) return;
 
-    if (blockEditMode) {
-      const currentBlockRects = blockRatiosToRects(blockRatios, stageBounds);
-      const hitIndex = findBlockAtPoint(point, currentBlockRects);
+    if (editMode) {
+      const hitIndex = editMode === 'block'
+        ? findBlockAtPoint(point, blockRects)
+        : findVisionAtPoint(point, visionBases);
+      const setRatios = editMode === 'block' ? setBlockRatios : setVisionRatios;
       if (hitIndex >= 0) {
-        setBlockRatios((prev) => prev.filter((_, i) => i !== hitIndex));
+        setRatios((prev) => prev.filter((_, i) => i !== hitIndex));
       } else {
         const ratio = pointToBlockRatio(point, stageBounds);
-        setBlockRatios((prev) => [...prev, ratio]);
+        setRatios((prev) => [...prev, ratio]);
       }
       return;
     }
@@ -192,19 +202,23 @@ function App() {
     cancelLabelSelection();
     setSelectedLabel(null);
     setCharacterPos(point);
-  }, [stageBounds, blockEditMode, blockRatios, cancelLabelSelection]);
+  }, [stageBounds, editMode, blockRects, visionBases, cancelLabelSelection]);
 
   const handleCharacterDrag = useCallback((point: Point) => {
     cancelLabelSelection();
     setCharacterPos(point);
   }, [cancelLabelSelection]);
 
-  const handleBlockDrag = useCallback((blockIndex: number, point: Point) => {
+  const handlePlacementDrag = useCallback((tool: PlacementTool, index: number, point: Point) => {
     if (!stageBounds) return;
     const ratio = pointToBlockRatio(point, stageBounds);
-    setBlockRatios((prev) => {
+    const setRatios = tool === 'block' ? setBlockRatios : setVisionRatios;
+    setRatios((prev) => {
+      if (!prev[index]) return prev;
       const next = [...prev];
-      next[blockIndex] = ratio;
+      next[index] = tool === 'vision'
+        ? { x: Math.max(0, Math.min(1, ratio.x)), y: Math.max(0, Math.min(1, ratio.y)) }
+        : ratio;
       return next;
     });
   }, [stageBounds]);
@@ -229,13 +243,13 @@ function App() {
   }, [cancelLabelSelection]);
 
   const handleLabelSelect = (index: number) => {
-    if (!image || !stageBounds || blockEditMode) return;
+    if (!image || !stageBounds || editMode) return;
     void selectLabel(image, stageBounds, index);
   };
 
-  const handleBlockEditModeChange = useCallback((mode: boolean) => {
+  const handleEditModeChange = useCallback((mode: PlacementTool | null) => {
     cancelLabelSelection();
-    setBlockEditMode(mode);
+    setEditMode(mode);
   }, [cancelLabelSelection]);
 
   const handleAngleDelta = useCallback((delta: number) => {
@@ -282,12 +296,15 @@ function App() {
             segments={segments}
             reverseSegments={reverseSegments}
             blockRects={blockRects}
-            blockEditMode={blockEditMode}
+            editMode={editMode}
             onCanvasTap={handleCanvasTap}
-            onBlockDrag={handleBlockDrag}
+            visionBases={visionBases}
+            visionSource={vision.source}
+            visionPaths={vision.paths}
+            onPlacementDrag={handlePlacementDrag}
             onCharacterDrag={handleCharacterDrag}
           />
-          {!characterPos && !blockEditMode && (
+          {!characterPos && !editMode && (
             <div className="text-center text-yellow-400 text-sm py-2 bg-gray-900/80">
               1st〜4thで検出、または画面をタップして位置を指定
             </div>
@@ -308,7 +325,8 @@ function App() {
           <ControlPanel
             reflectionCount={reflectionCount}
             blocks={blockRatios}
-            blockEditMode={blockEditMode}
+            visions={visionRatios}
+            editMode={editMode}
             reverseShotMode={reverseShotMode}
             onFlipVertical={handleFlipVertical}
             onFlipHorizontal={handleFlipHorizontal}
@@ -319,7 +337,8 @@ function App() {
             onLabelSelect={handleLabelSelect}
             onReflectionCountChange={setReflectionCount}
             onBlocksChange={setBlockRatios}
-            onBlockEditModeChange={handleBlockEditModeChange}
+            onVisionsChange={setVisionRatios}
+            onEditModeChange={handleEditModeChange}
             onReverseShotModeChange={setReverseShotMode}
             onImageSelect={() => fileInputRef.current?.click()}
           />

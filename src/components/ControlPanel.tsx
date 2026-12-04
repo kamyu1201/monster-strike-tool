@@ -1,13 +1,14 @@
 import { useRef, useCallback, useEffect } from 'react';
 import { ANGLE_STEP, ANGLE_STEP_FAST } from '../constants';
-import type { BlockRatio } from '../types';
+import type { BlockRatio, PlacementTool, Point } from '../types';
 import { BlockPanel } from './BlockPanel';
 import { PLAYER_LABELS } from '../lib/findPlayerLabels';
 
 interface Props {
   reflectionCount: number;
   blocks: BlockRatio[];
-  blockEditMode: boolean;
+  visions: Point[];
+  editMode: PlacementTool | null;
   reverseShotMode: boolean;
   onFlipVertical: () => void;
   onFlipHorizontal: () => void;
@@ -18,7 +19,8 @@ interface Props {
   onLabelSelect: (index: number) => void;
   onReflectionCountChange: (count: number) => void;
   onBlocksChange: (blocks: BlockRatio[]) => void;
-  onBlockEditModeChange: (mode: boolean) => void;
+  onVisionsChange: (visions: Point[]) => void;
+  onEditModeChange: (mode: PlacementTool | null) => void;
   onReverseShotModeChange: (mode: boolean) => void;
   onImageSelect: () => void;
 }
@@ -26,7 +28,8 @@ interface Props {
 export function ControlPanel({
   reflectionCount,
   blocks,
-  blockEditMode,
+  visions,
+  editMode,
   reverseShotMode,
   onFlipVertical,
   onFlipHorizontal,
@@ -37,7 +40,8 @@ export function ControlPanel({
   onLabelSelect,
   onReflectionCountChange,
   onBlocksChange,
-  onBlockEditModeChange,
+  onVisionsChange,
+  onEditModeChange,
   onReverseShotModeChange,
   onImageSelect,
 }: Props) {
@@ -220,16 +224,18 @@ export function ControlPanel({
       {/* Block panel */}
       <BlockPanel
         blocks={blocks}
-        editMode={blockEditMode}
-        onEditModeChange={onBlockEditModeChange}
+        visions={visions}
+        editMode={editMode}
+        onEditModeChange={onEditModeChange}
         onBlocksChange={onBlocksChange}
+        onVisionsChange={onVisionsChange}
         rightActions={(
           <div className="flex shrink-0 gap-0.5">
             {PLAYER_LABELS.map((label, index) => (
               <button
                 key={label}
                 type="button"
-                disabled={blockEditMode}
+                disabled={editMode !== null}
                 onClick={() => onLabelSelect(index)}
                 aria-pressed={selectedLabel === index}
                 className={`h-8 w-6 min-[360px]:w-8 rounded text-[10px] min-[360px]:text-xs font-bold active:bg-indigo-500 disabled:opacity-40 ${

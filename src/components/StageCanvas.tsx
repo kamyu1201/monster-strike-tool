@@ -1,5 +1,7 @@
 import { useRef, useEffect, useCallback } from 'react';
-import type { Point, Rect, ReflectionSegment } from '../types';
+import type { PlacementTool, Point, Rect, ReflectionSegment, VisionBase } from '../types';
+import { findBlockAtPoint } from '../lib/blockUtils';
+import { findVisionAtPoint } from '../lib/visionGeometry';
 
 interface Props {
   image: HTMLImageElement | null;
@@ -8,9 +10,12 @@ interface Props {
   segments: ReflectionSegment[];
   reverseSegments: ReflectionSegment[];
   blockRects: Rect[];
-  blockEditMode: boolean;
+  visionBases: VisionBase[];
+  visionSource: number | null;
+  visionPaths: ReflectionSegment[][];
+  editMode: PlacementTool | null;
   onCanvasTap: (imagePoint: Point) => void;
-  onBlockDrag: (blockIndex: number, imagePoint: Point) => void;
+  onPlacementDrag: (tool: PlacementTool, index: number, imagePoint: Point) => void;
   onCharacterDrag: (imagePoint: Point) => void;
 }
 
@@ -134,19 +139,6 @@ function getImagePoint(
   };
 }
 
-function findBlockAtPoint(point: Point, blockRects: Rect[]): number {
-  for (let i = 0; i < blockRects.length; i++) {
-    const b = blockRects[i];
-    if (
-      point.x >= b.x && point.x <= b.x + b.width &&
-      point.y >= b.y && point.y <= b.y + b.height
-    ) {
-      return i;
-    }
-  }
-  return -1;
-}
-
 export function StageCanvas({
   image,
   stageBounds,
@@ -154,15 +146,18 @@ export function StageCanvas({
   segments,
   reverseSegments,
   blockRects,
-  blockEditMode,
+  visionBases,
+  visionSource,
+  visionPaths,
+  editMode,
   onCanvasTap,
-  onBlockDrag,
+  onPlacementDrag,
   onCharacterDrag,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const scaleRef = useRef(1);
   const hasScrolled = useRef(false);
-  const draggingRef = useRef<{ type: 'block'; blockIndex: number } | { type: 'character' } | null>(null);
+  const draggingRef = useRef<{ type: PlacementTool; index: number } | { type: 'character' } | null>(null);
   const hasDragged = useRef(false);
 
   // Auto-scroll to show stage area after image loads
@@ -253,6 +248,35 @@ export function StageCanvas({
       drawGuideLines(ctx, segments, stageBounds, characterPos, scale);
     }
 
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.setLineDash([6, 5]);
+    for (const path of visionPaths) {
+      if (!path.length) continue;
+      ctx.beginPath();
+      ctx.moveTo(path[0].start.x * scale, path[0].start.y * scale);
+      for (const leg of path) ctx.lineTo(leg.end.x * scale, leg.end.y * scale);
+      ctx.strokeStyle = '#4a044e';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.strokeStyle = '#f0abfc';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    for (const [index, vision] of visionBases.entries()) {
+      ctx.beginPath();
+      ctx.arc(vision.x * scale, vision.y * scale, vision.radius * scale, 0, Math.PI * 2);
+      ctx.strokeStyle = '#4a044e';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.strokeStyle = index === visionSource ? '#fef08a' : '#f0abfc';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
     if (reverseSegments.length > 0) {
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
@@ -334,7 +358,7 @@ export function StageCanvas({
       ctx.lineWidth = 1;
       ctx.stroke();
     }
-  }, [image, stageBounds, characterPos, segments, reverseSegments, blockRects]);
+  }, [image, stageBounds, characterPos, segments, reverseSegments, blockRects, visionBases, visionSource, visionPaths]);
 
   useEffect(() => {
     draw();
@@ -356,14 +380,16 @@ export function StageCanvas({
 
     const handleStart = (e: TouchEvent | MouseEvent) => {
       if (!image) return;
+      hasDragged.current = false;
       const scale = scaleRef.current;
       const point = getImagePoint(e, canvas, scale);
 
-      if (blockEditMode) {
-        const hitIndex = findBlockAtPoint(point, blockRects);
+      if (editMode) {
+        const hitIndex = editMode === 'block'
+          ? findBlockAtPoint(point, blockRects) : findVisionAtPoint(point, visionBases);
         if (hitIndex >= 0) {
           e.preventDefault();
-          draggingRef.current = { type: 'block', blockIndex: hitIndex };
+          draggingRef.current = { type: editMode, index: hitIndex };
           hasDragged.current = false;
         }
       } else if (isNearCharacter(point)) {
@@ -380,8 +406,8 @@ export function StageCanvas({
       const point = getImagePoint(e, canvas, scale);
       hasDragged.current = true;
 
-      if (draggingRef.current.type === 'block') {
-        onBlockDrag(draggingRef.current.blockIndex, point);
+      if (draggingRef.current.type !== 'character') {
+        onPlacementDrag(draggingRef.current.type, draggingRef.current.index, point);
       } else {
         onCharacterDrag(point);
       }
@@ -394,6 +420,7 @@ export function StageCanvas({
     canvas.addEventListener('touchstart', handleStart, { passive: false });
     canvas.addEventListener('touchmove', handleMove, { passive: false });
     canvas.addEventListener('touchend', handleEnd);
+    canvas.addEventListener('touchcancel', handleEnd);
     canvas.addEventListener('mousedown', handleStart);
     canvas.addEventListener('mousemove', handleMove);
     canvas.addEventListener('mouseup', handleEnd);
@@ -402,11 +429,12 @@ export function StageCanvas({
       canvas.removeEventListener('touchstart', handleStart);
       canvas.removeEventListener('touchmove', handleMove);
       canvas.removeEventListener('touchend', handleEnd);
+      canvas.removeEventListener('touchcancel', handleEnd);
       canvas.removeEventListener('mousedown', handleStart);
       canvas.removeEventListener('mousemove', handleMove);
       canvas.removeEventListener('mouseup', handleEnd);
     };
-  }, [blockEditMode, blockRects, characterPos, image, onBlockDrag, onCharacterDrag]);
+  }, [editMode, blockRects, visionBases, characterPos, image, onPlacementDrag, onCharacterDrag]);
 
   const handleTap = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
     // Skip if we just finished a drag

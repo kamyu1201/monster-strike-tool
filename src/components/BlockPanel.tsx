@@ -1,20 +1,24 @@
 import { useState, type ReactNode } from 'react';
-import type { BlockRatio, BlockPreset } from '../types';
+import type { BlockRatio, BlockPreset, PlacementTool, Point } from '../types';
 import { loadPresets, addPreset, deletePreset } from '../lib/blockPresets';
 
 interface Props {
   blocks: BlockRatio[];
-  editMode: boolean;
-  onEditModeChange: (mode: boolean) => void;
+  visions: Point[];
+  editMode: PlacementTool | null;
+  onEditModeChange: (mode: PlacementTool | null) => void;
   onBlocksChange: (blocks: BlockRatio[]) => void;
+  onVisionsChange: (visions: Point[]) => void;
   rightActions?: ReactNode;
 }
 
 export function BlockPanel({
   blocks,
+  visions,
   editMode,
   onEditModeChange,
   onBlocksChange,
+  onVisionsChange,
   rightActions,
 }: Props) {
   const [presets, setPresets] = useState<BlockPreset[]>(loadPresets);
@@ -22,9 +26,14 @@ export function BlockPanel({
   const [saveName, setSaveName] = useState('');
   const [showSave, setShowSave] = useState(false);
 
+  const editingVision = editMode === 'vision';
+  const activeCount = editingVision ? visions.length : blocks.length;
+  const hasLayout = blocks.length > 0 || visions.length > 0;
+  const actionClass = 'px-1 min-[430px]:px-1.5 h-8 bg-gray-700 rounded text-gray-300 text-[10px] min-[430px]:text-xs active:bg-gray-600 select-none';
+
   const handleSave = () => {
-    if (!saveName.trim()) return;
-    const preset: BlockPreset = { name: saveName.trim(), blocks: [...blocks] };
+    if (!saveName.trim() || !hasLayout) return;
+    const preset: BlockPreset = { name: saveName.trim(), blocks: [...blocks], visions: [...visions] };
     const updated = addPreset(saveName.trim(), preset);
     setPresets(updated);
     setSaveName('');
@@ -33,6 +42,7 @@ export function BlockPanel({
 
   const handleLoad = (preset: BlockPreset) => {
     onBlocksChange([...preset.blocks]);
+    onVisionsChange([...(preset.visions ?? [])]);
     setShowPresets(false);
   };
 
@@ -46,49 +56,43 @@ export function BlockPanel({
       <div className="flex items-center justify-between gap-1">
         <div className="flex items-center gap-1 whitespace-nowrap">
           <button
-            onClick={() => onEditModeChange(!editMode)}
-            className={`px-1 min-[430px]:px-1.5 h-8 rounded text-[10px] min-[430px]:text-xs font-medium transition-colors select-none ${
-              editMode ? 'bg-orange-600 text-white' : 'bg-gray-700 text-gray-300'
-            }`}
+            onClick={() => onEditModeChange(editMode === 'block' ? null : 'block')}
+            aria-pressed={editMode === 'block'}
+            className={`${actionClass} ${editMode === 'block' ? '!bg-orange-600 !text-white' : ''}`}
           >
-            {editMode ? 'ブロック配置中' : 'ブロック配置'}
+            {editMode === 'block' ? 'block' : 'Block'}
+          </button>
+          <button
+            onClick={() => onEditModeChange(editingVision ? null : 'vision')}
+            aria-pressed={editingVision}
+            className={`${actionClass} ${editingVision ? '!bg-fuchsia-700 !text-white' : ''}`}
+          >
+            Vision
           </button>
 
-          {blocks.length > 0 && (
-            <button
-              onClick={() => onBlocksChange([])}
-              className="px-1 min-[430px]:px-1.5 h-8 bg-gray-700 rounded text-gray-300 text-[10px] min-[430px]:text-xs active:bg-gray-600 select-none"
-            >
+          {activeCount > 0 && (
+            <button onClick={() => editingVision ? onVisionsChange([]) : onBlocksChange([])} className={actionClass}>
               全削除
             </button>
           )}
-
-          <button
-            onClick={() => { setShowPresets((v) => !v); setShowSave(false); }}
-            className="px-1 min-[430px]:px-1.5 h-8 bg-gray-700 rounded text-gray-300 text-[10px] min-[430px]:text-xs active:bg-gray-600 select-none"
-          >
+          <button onClick={() => { setShowPresets((v) => !v); setShowSave(false); }} className={actionClass}>
             読込
           </button>
-
-          {blocks.length > 0 && (
-            <button
-              onClick={() => { setShowSave((v) => !v); setShowPresets(false); }}
-              className="px-1 min-[430px]:px-1.5 h-8 bg-gray-700 rounded text-gray-300 text-[10px] min-[430px]:text-xs active:bg-gray-600 select-none"
-            >
+          {hasLayout && (
+            <button onClick={() => { setShowSave((v) => !v); setShowPresets(false); }} className={actionClass}>
               保存
             </button>
           )}
-
-          {blocks.length > 0 && (
-            <span className="hidden min-[375px]:inline text-gray-500 text-[10px]">{blocks.length}個</span>
+          {activeCount > 0 && (
+            <span className="hidden min-[390px]:inline text-gray-500 text-[10px]">{activeCount}個</span>
           )}
         </div>
         {rightActions}
       </div>
 
       {editMode && (
-        <p className="text-orange-400 text-xs">
-          タップでブロック追加、ブロック上タップで削除
+        <p className={`text-xs ${editingVision ? 'text-fuchsia-300' : 'text-orange-400'}`}>
+          {editingVision ? 'タップでVision追加、円をタップで削除、ドラッグで移動' : 'タップでブロック追加、ブロック上タップで削除'}
         </p>
       )}
 
@@ -121,7 +125,7 @@ export function BlockPanel({
                   onClick={() => handleLoad(p)}
                   className="flex-1 text-left h-8 px-2 bg-gray-800 rounded text-white text-xs hover:bg-gray-700 active:bg-gray-700"
                 >
-                  {p.name} ({p.blocks.length}個)
+                  {p.name}（Block {p.blocks.length}・Vision {p.visions?.length ?? 0}）
                 </button>
                 <button
                   onClick={() => handleDelete(p.name)}

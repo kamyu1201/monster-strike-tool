@@ -22,3 +22,7 @@ export const BLOCK_SIZE_RATIO = 0.215; // block side length / stage width
 
 // Reverse shot (逆弾): fixed reflection count for Shambhala Star Tomb stage
 export const REVERSE_SHOT_REFLECTION_COUNT = 7;
+
+// Vision Base trigger diameter, relative to the calibrated playfield width.
+export const VISION_DIAMETER_RATIO = 0.12;
+export const VISION_REFLECTION_COUNT = 3;

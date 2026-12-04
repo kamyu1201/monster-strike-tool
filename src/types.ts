@@ -26,5 +26,12 @@ export interface BlockRatio {
 export interface BlockPreset {
   name: string;
   blocks: BlockRatio[];
+  visions?: Point[];
 }
 
+
+export type PlacementTool = 'block' | 'vision';
+
+export interface VisionBase extends Point {
+  radius: number;
+}
