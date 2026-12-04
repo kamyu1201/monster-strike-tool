@@ -25,4 +25,4 @@ export const REVERSE_SHOT_REFLECTION_COUNT = 7;
 
 // Vision Base trigger diameter, relative to the calibrated playfield width.
 export const VISION_DIAMETER_RATIO = 0.12;
-export const VISION_REFLECTION_COUNT = 3;
+export const VISION_REFLECTION_COUNT = 5;

@@ -3,7 +3,7 @@ import { VISION_DIAMETER_RATIO, VISION_REFLECTION_COUNT } from '../constants.ts'
 import { computeReflectionPath } from './reflectionGeometry.ts';
 
 export function visionRatiosToBases(ratios: Point[], bounds: Rect): VisionBase[] {
-  const radius = bounds.width * VISION_DIAMETER_RATIO / 2;
+  const radius = bounds.width * VISION_DIAMETER_RATIO / 2 + 1; // +2 screenshot pixels in diameter
   // Keep the center just inside the bounds so a clone can bounce at the edge.
   const clampRatio = (v: number) => Math.min(0.99999, Math.max(0.00001, v));
   return ratios.map(({ x, y }) => ({

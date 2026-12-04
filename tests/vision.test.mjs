@@ -15,7 +15,7 @@ test('earliest circle entry wins regardless of placement order and fires only on
   assert.equal(result.paths.length, 2);
   assert.deepEqual(result.paths[0][0].start, point(80, 50));
   assert.deepEqual(result.paths[1][0].start, point(55, 70));
-  assert.ok(result.paths.every((path) => path.length === 4), 'three reflections give four legs');
+  assert.ok(result.paths.every((path) => path.length === 6), 'five reflections give six legs');
 });
 
 test('the first hit after a bounce uses the incoming segment direction; clones bounce off blocks', () => {
@@ -45,7 +45,8 @@ test('the main path passes through the bases and starting inside one triggers im
 
 test('base placement scales with stage width and circle hit testing excludes its bounding-box corners', () => {
   const bases = visionRatiosToBases([point(0.5, 0.25)], { x: 10, y: 30, width: 200, height: 400 });
-  assert.deepEqual(bases, [base(110, 130, 12)]);
-  assert.equal(findVisionAtPoint(point(121, 130), bases), 0);
+  assert.deepEqual(bases, [base(110, 130, 13)]);
+  assert.equal(findVisionAtPoint(point(123, 130), bases), 0);
+  assert.equal(findVisionAtPoint(point(124, 130), bases), -1);
   assert.equal(findVisionAtPoint(point(121, 141), bases), -1);
 });

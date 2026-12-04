@@ -2,6 +2,7 @@ import { useState, useMemo, useCallback, useRef } from 'react';
 import type { Point, BlockRatio, Rect, PlacementTool } from './types';
 import { detectTurnCard } from './lib/detectTurnCard';
 import { PLAYER_LABELS, findPlayerLabels } from './lib/findPlayerLabels';
+import { findVisionBaseRatios } from './lib/findVisionBases';
 import { calcStageBounds, type StageRatios } from './lib/stageBounds';
 import { blockRatiosToRects, pointToBlockRatio, findBlockAtPoint } from './lib/blockUtils';
 import { computeVisionPaths, findVisionAtPoint, visionRatiosToBases } from './lib/visionGeometry';
@@ -58,6 +59,8 @@ function App() {
   const [stageRatios, setStageRatios] = useState<StageRatios>(loadSavedRatios);
   const [blockRatios, setBlockRatios] = useState<BlockRatio[]>([]);
   const [visionRatios, setVisionRatios] = useState<Point[]>([]);
+  const manualVisionLayout = useRef(false);
+  const [visionNotice, setVisionNotice] = useState('');
   const [editMode, setEditMode] = useState<PlacementTool | null>(null);
   const [reverseShotMode, setReverseShotMode] = useState(false);
   const [showBounds, setShowBounds] = useState(false);
@@ -154,10 +157,17 @@ function App() {
     setAngle(DEFAULT_ANGLE);
     setReflectionCount(DEFAULT_REFLECTION_COUNT);
     setLineLengthRatio(DEFAULT_LINE_LENGTH_RATIO);
+    const stage = calcStageBounds(img.naturalWidth, img.naturalHeight, stageRatios);
+    if (!manualVisionLayout.current) {
+      const matches = findVisionBaseRatios(img, stage);
+      setVisionRatios(matches);
+      setVisionNotice(matches.length ? `Visionを${matches.length}個検出` : '');
+    } else {
+      setVisionNotice('');
+    }
     const index = detectTurnCard(img);
     if (index !== null) {
       setSelectedLabel(index);
-      const stage = calcStageBounds(img.naturalWidth, img.naturalHeight, stageRatios);
       void selectLabel(img, stage, index);
     }
   }, [cancelLabelSelection, selectLabel, stageRatios]);
@@ -180,12 +190,34 @@ function App() {
     e.target.value = '';
   };
 
+  const handleDetectVision = useCallback(() => {
+    if (!image || !stageBounds) return;
+    const matches = findVisionBaseRatios(image, stageBounds);
+    if (!matches.length) {
+      setVisionNotice('Visionが見つかりません');
+      return;
+    }
+    manualVisionLayout.current = false;
+    setVisionRatios(matches);
+    setVisionNotice(`Visionを${matches.length}個検出`);
+  }, [image, stageBounds]);
+
+  const handleVisionsChange = useCallback((visions: Point[]) => {
+    manualVisionLayout.current = true;
+    setVisionRatios(visions);
+    setVisionNotice('');
+  }, []);
+
   const handleCanvasTap = useCallback((point: Point) => {
     if (!stageBounds) return;
     const { x, y, width, height } = stageBounds;
     if (point.x < x || point.x > x + width || point.y < y || point.y > y + height) return;
 
     if (editMode) {
+      if (editMode === 'vision') {
+        manualVisionLayout.current = true;
+        setVisionNotice('');
+      }
       const hitIndex = editMode === 'block'
         ? findBlockAtPoint(point, blockRects)
         : findVisionAtPoint(point, visionBases);
@@ -212,6 +244,10 @@ function App() {
   const handlePlacementDrag = useCallback((tool: PlacementTool, index: number, point: Point) => {
     if (!stageBounds) return;
     const ratio = pointToBlockRatio(point, stageBounds);
+    if (tool === 'vision') {
+      manualVisionLayout.current = true;
+      setVisionNotice('');
+    }
     const setRatios = tool === 'block' ? setBlockRatios : setVisionRatios;
     setRatios((prev) => {
       if (!prev[index]) return prev;
@@ -337,7 +373,9 @@ function App() {
             onLabelSelect={handleLabelSelect}
             onReflectionCountChange={setReflectionCount}
             onBlocksChange={setBlockRatios}
-            onVisionsChange={setVisionRatios}
+            onVisionsChange={handleVisionsChange}
+            onDetectVision={handleDetectVision}
+            visionNotice={visionNotice}
             onEditModeChange={handleEditModeChange}
             onReverseShotModeChange={setReverseShotMode}
             onImageSelect={() => fileInputRef.current?.click()}

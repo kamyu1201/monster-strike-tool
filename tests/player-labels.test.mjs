@@ -24,3 +24,28 @@ test('red and mixed fields retain red priority without a dominant blue pattern',
   const blue = [match(2, 530, 520, .93), match(1, 260, 280, .88)];
   assert.deepEqual(selectPlayerLabelMatches(red, blue), [...red, blue[1]]);
 });
+
+test('distinct gold labels beat one stray red hit and allow a weaker fourth gold glyph', () => {
+  const red = [match(1, 420, 100, .94)];
+  const gold = [match(0, 455, 390, .94), match(1, 245, 445, .93),
+    match(2, 390, 415, .89), match(3, 525, 420, .82)];
+  assert.deepEqual(selectPlayerLabelMatches(red, [], gold), gold);
+});
+
+test('several weak or overlapping gold guesses cannot replace red or blue labels', () => {
+  const red = [match(2, 420, 100, .87)];
+  const gold = [match(0, 150, 190, .92), match(1, 152, 192, .91),
+    match(2, 310, 385, .75), match(3, 405, 450, .74)];
+  assert.deepEqual(selectPlayerLabelMatches(red, [], gold), red);
+  assert.deepEqual(selectPlayerLabelMatches([], [], gold), [gold[0]]);
+  const blue = [match(1, 240, 320, .91)];
+  assert.deepEqual(selectPlayerLabelMatches(red, blue, gold), [...red, ...blue]);
+});
+
+test('resampled gold glyphs need a complete, spatially distinct set', () => {
+  const gold = [match(1, 245, 445, .82), match(3, 525, 420, .81),
+    match(0, 455, 390, .79), match(2, 390, 415, .73)];
+  assert.deepEqual(selectPlayerLabelMatches([], [], gold), gold);
+  assert.deepEqual(selectPlayerLabelMatches([], [], gold.slice(0, 3)), []);
+  assert.deepEqual(selectPlayerLabelMatches([], [], [...gold.slice(0, 3), match(2, 456, 391, .73)]), []);
+});

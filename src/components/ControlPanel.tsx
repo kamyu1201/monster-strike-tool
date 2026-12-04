@@ -20,6 +20,8 @@ interface Props {
   onReflectionCountChange: (count: number) => void;
   onBlocksChange: (blocks: BlockRatio[]) => void;
   onVisionsChange: (visions: Point[]) => void;
+  onDetectVision: () => void;
+  visionNotice: string;
   onEditModeChange: (mode: PlacementTool | null) => void;
   onReverseShotModeChange: (mode: boolean) => void;
   onImageSelect: () => void;
@@ -41,6 +43,8 @@ export function ControlPanel({
   onReflectionCountChange,
   onBlocksChange,
   onVisionsChange,
+  onDetectVision,
+  visionNotice,
   onEditModeChange,
   onReverseShotModeChange,
   onImageSelect,
@@ -229,6 +233,8 @@ export function ControlPanel({
         onEditModeChange={onEditModeChange}
         onBlocksChange={onBlocksChange}
         onVisionsChange={onVisionsChange}
+        onDetectVision={onDetectVision}
+        visionNotice={visionNotice}
         rightActions={(
           <div className="flex shrink-0 gap-0.5">
             {PLAYER_LABELS.map((label, index) => (

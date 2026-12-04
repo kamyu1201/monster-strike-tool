@@ -9,6 +9,8 @@ interface Props {
   onEditModeChange: (mode: PlacementTool | null) => void;
   onBlocksChange: (blocks: BlockRatio[]) => void;
   onVisionsChange: (visions: Point[]) => void;
+  onDetectVision: () => void;
+  visionNotice: string;
   rightActions?: ReactNode;
 }
 
@@ -19,6 +21,8 @@ export function BlockPanel({
   onEditModeChange,
   onBlocksChange,
   onVisionsChange,
+  onDetectVision,
+  visionNotice,
   rightActions,
 }: Props) {
   const [presets, setPresets] = useState<BlockPreset[]>(loadPresets);
@@ -90,10 +94,17 @@ export function BlockPanel({
         {rightActions}
       </div>
 
-      {editMode && (
-        <p className={`text-xs ${editingVision ? 'text-fuchsia-300' : 'text-orange-400'}`}>
-          {editingVision ? 'タップでVision追加、円をタップで削除、ドラッグで移動' : 'タップでブロック追加、ブロック上タップで削除'}
-        </p>
+      {editingVision && (
+        <div className="flex items-center gap-2 text-fuchsia-300 text-xs">
+          <button type="button" onClick={onDetectVision} className={actionClass}>
+            自動配置
+          </button>
+          <span role="status">{visionNotice || 'タップで追加・削除、ドラッグで移動'}</span>
+        </div>
+      )}
+
+      {editMode === 'block' && (
+        <p className="text-xs text-orange-400">タップでブロック追加、ブロック上タップで削除</p>
       )}
 
       {showSave && (

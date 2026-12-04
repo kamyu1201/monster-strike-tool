@@ -267,14 +267,34 @@ export function StageCanvas({
     ctx.restore();
 
     for (const [index, vision] of visionBases.entries()) {
+      const x = vision.x * scale;
+      const y = vision.y * scale;
+      const radius = vision.radius * scale;
+      const color = index === visionSource ? '#fef08a' : '#f0abfc';
       ctx.beginPath();
-      ctx.arc(vision.x * scale, vision.y * scale, vision.radius * scale, 0, Math.PI * 2);
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
       ctx.strokeStyle = '#4a044e';
       ctx.lineWidth = 4;
       ctx.stroke();
-      ctx.strokeStyle = index === visionSource ? '#fef08a' : '#f0abfc';
+      ctx.strokeStyle = color;
       ctx.lineWidth = 2;
       ctx.stroke();
+
+      const arm = radius * 0.75;
+      ctx.save();
+      ctx.globalAlpha = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(x - arm, y);
+      ctx.lineTo(x + arm, y);
+      ctx.moveTo(x, y - arm);
+      ctx.lineTo(x, y + arm);
+      ctx.strokeStyle = '#4a044e';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
     }
 
     if (reverseSegments.length > 0) {

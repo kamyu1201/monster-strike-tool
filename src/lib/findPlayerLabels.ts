@@ -33,6 +33,15 @@ function isBlueOutline(r: number, g: number, b: number) {
   return r >= 155 && g >= 170 && b >= 195 && b - r <= 82 && g - b <= 18 && r - g <= 12;
 }
 
+// Yellow labels have a gold-to-brown fill and a warm ivory outline.
+function isGold(r: number, g: number, b: number) {
+  return r >= 100 && g >= 59 && r - g >= 11 && g - b >= 32 && r - b >= 61 && b <= 127;
+}
+
+function isGoldOutline(r: number, g: number, b: number) {
+  return r >= 171 && g >= 155 && b >= 124 && r >= b && g >= b - 5 && r - b <= 86;
+}
+
 function isWhite(r: number, g: number, b: number) {
   return Math.min(r, g, b) >= 160 && Math.max(r, g, b) - Math.min(r, g, b) <= 58;
 }
@@ -141,7 +150,9 @@ function scan(
 
 type LabelMatch = Match & { index: number };
 
-export function selectPlayerLabelMatches(red: LabelMatch[], blue: LabelMatch[]): LabelMatch[] {
+export function selectPlayerLabelMatches(
+  red: LabelMatch[], blue: LabelMatch[], gold: LabelMatch[] = [],
+): LabelMatch[] {
   const close = (a: Match, b: Match) =>
     Math.abs(a.x + a.template.width / 2 - b.x - b.template.width / 2) < 20 &&
     Math.abs(a.y + a.template.height / 2 - b.y - b.template.height / 2) < 14;
@@ -157,7 +168,18 @@ export function selectPlayerLabelMatches(red: LabelMatch[], blue: LabelMatch[]):
   // Three distinct blue labels, with at most one red match, indicate a blue
   // field. Don't let red enemy art take a slot or act as a fallback there.
   if (blueMatches.length >= 3 && redMatches.length <= 1) return collect([], blue, 0.76);
-  return collect(redMatches, blue, 0.78);
+  const legacy = collect(redMatches, blue, 0.78);
+  if (legacy.length >= 2) return legacy;
+  // Require several distinct gold glyphs before overriding a stray red/blue
+  // match, and more evidence for a set with weaker individual scores.
+  const goldMatches = collect([], gold, 0.86);
+  if (goldMatches.length >= 3) return collect(goldMatches, gold, 0.80);
+  if (legacy.length) return legacy;
+  // Heavy resampling can weaken all four. Accept the lower thresholds only
+  // when three strong-enough candidates can be completed by a distinct fourth.
+  const softened = collect([], gold, 0.78);
+  if (softened.length >= 3 && collect(softened, gold, 0.72).length === PLAYER_LABELS.length) return softened;
+  return collect([], gold, 0.89);
 }
 
 /** Finds the numbered labels in the screenshot, using only the app's own templates. */
@@ -181,12 +203,16 @@ export async function findPlayerLabels(image: HTMLImageElement, stage: Rect) {
   const whites = new Uint8Array(reds.length);
   const blues = new Uint8Array(reds.length);
   const blueOutlines = new Uint8Array(reds.length);
+  const golds = new Uint8Array(reds.length);
+  const goldOutlines = new Uint8Array(reds.length);
   for (let i = 0; i < reds.length; i++) {
     const p = i * 4;
     reds[i] = Number(isRed(data[p], data[p + 1], data[p + 2]));
     whites[i] = Number(isWhite(data[p], data[p + 1], data[p + 2]));
     blues[i] = Number(isBlue(data[p], data[p + 1], data[p + 2]));
     blueOutlines[i] = Number(isBlueOutline(data[p], data[p + 1], data[p + 2]));
+    golds[i] = Number(isGold(data[p], data[p + 1], data[p + 2]));
+    goldOutlines[i] = Number(isGoldOutline(data[p], data[p + 1], data[p + 2]));
   }
   const candidatesFor = (fill: Uint8Array, outline: Uint8Array) =>
     allTemplates.flatMap((templates, index) => templates.flatMap((template) =>
@@ -194,7 +220,7 @@ export async function findPlayerLabels(image: HTMLImageElement, stage: Rect) {
       .sort((a, b) => b.score - a.score);
   const result: Array<Point | undefined> = [];
   for (const { x, y, template, index } of selectPlayerLabelMatches(
-    candidatesFor(reds, whites), candidatesFor(blues, blueOutlines),
+    candidatesFor(reds, whites), candidatesFor(blues, blueOutlines), candidatesFor(golds, goldOutlines),
   )) {
     const adjustment = LABEL_ADJUSTMENT[PLAYER_LABELS[index]];
     const centerX = (x + template.width / 2) / ratio + (adjustment?.x ?? 0);
