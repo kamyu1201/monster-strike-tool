@@ -38,6 +38,11 @@ function isGold(r: number, g: number, b: number) {
   return r >= 100 && g >= 59 && r - g >= 11 && g - b >= 32 && r - b >= 61 && b <= 127;
 }
 
+// Chroma is blended with the surrounding pixels in small, recompressed images.
+function isSoftGold(r: number, g: number, b: number) {
+  return r >= 100 && g >= 59 && r - g >= 9 && g - b >= 24 && r - b >= 51 && b <= 132;
+}
+
 function isGoldOutline(r: number, g: number, b: number) {
   return r >= 171 && g >= 155 && b >= 124 && r >= b && g >= b - 5 && r - b <= 86;
 }
@@ -160,19 +165,58 @@ function scan(
 
 type LabelMatch = Match & { index: number };
 
+function labelsOverlap(a: Match, b: Match) {
+  return Math.abs(a.x + a.template.width / 2 - b.x - b.template.width / 2) < 20 &&
+    Math.abs(a.y + a.template.height / 2 - b.y - b.template.height / 2) < 14;
+}
+
+function collect(used: LabelMatch[], candidates: LabelMatch[], minScore: number) {
+  for (const p of candidates) {
+    if (p.score < minScore || used.some((other) => other.index === p.index || labelsOverlap(other, p))) continue;
+    used.push(p);
+  }
+  return used;
+}
+
+export function selectSmallGoldSet(candidates: LabelMatch[]): LabelMatch[] {
+  const choices = PLAYER_LABELS.map((_, index) =>
+    candidates.filter((p) => p.index === index && p.score >= 0.72));
+  const options: { matches: LabelMatch[]; score: number; convincing: boolean }[] = [];
+  const search = (index: number, matches: LabelMatch[], score: number) => {
+    if (matches.length + PLAYER_LABELS.length - index < 3) return;
+    if (index === PLAYER_LABELS.length) {
+      const strong = matches.filter((p) => p.score >= 0.77).length;
+      const convincing = matches.length === 4
+        ? matches.some((p) => p.score >= 0.80) || strong >= 2 && score >= 4 * 0.76
+        : strong >= 2 && score >= 3 * 0.77;
+      options.push({ matches, score, convincing });
+      return;
+    }
+    for (const p of choices[index]) {
+      if (!matches.some((other) => labelsOverlap(p, other))) {
+        search(index + 1, [...matches, p], score + p.score);
+      }
+    }
+    search(index + 1, matches, score);
+  };
+  search(0, [], 0);
+  options.sort((a, b) => b.matches.length - a.matches.length || b.score - a.score);
+  const best = options.find((option) => option.convincing);
+  if (!best) return [];
+  // Match the labels jointly: a 4th glyph can also resemble 1st, and two
+  // characters may be too close for both labels to be readable. Keep only
+  // the positions that agree in similarly plausible assignments.
+  const alternatives = options.filter((option) => option.matches.length === best.matches.length &&
+    best.score - option.score <= (best.matches.length === 4 ? 0.025 : 0.04));
+  const stable = best.matches.filter((p) => alternatives.every((option) =>
+    option.matches.some((other) => p.index === other.index && labelsOverlap(p, other))));
+  if (stable.length < (best.matches.length === 4 ? 4 : 2)) return [];
+  return stable.sort((a, b) => b.score - a.score);
+}
+
 export function selectPlayerLabelMatches(
   red: LabelMatch[], blue: LabelMatch[], gold: LabelMatch[] = [], green: LabelMatch[] = [],
 ): LabelMatch[] {
-  const close = (a: Match, b: Match) =>
-    Math.abs(a.x + a.template.width / 2 - b.x - b.template.width / 2) < 20 &&
-    Math.abs(a.y + a.template.height / 2 - b.y - b.template.height / 2) < 14;
-  const collect = (used: LabelMatch[], candidates: LabelMatch[], minScore: number) => {
-    for (const p of candidates) {
-      if (p.score < minScore || used.some((other) => other.index === p.index || close(other, p))) continue;
-      used.push(p);
-    }
-    return used;
-  };
   const redMatches = collect([], red, 0.73);
   const blueMatches = collect([], blue, 0.78);
   // Three distinct blue labels, with at most one red match, indicate a blue
@@ -188,6 +232,12 @@ export function selectPlayerLabelMatches(
   // or isolated green candidate must not displace an established label.
   if (legacy.length <= 2 && (greenStrong.length >= 3 || greenFull.length === PLAYER_LABELS.length)) {
     return greenStrong.length >= 3 ? greenSet : greenFull;
+  }
+  // A complete, high-confidence gold set is stronger than one or two red/
+  // blue shapes from enemy artwork, even when both happen to clear the cutoff.
+  if (legacy.length <= 2) {
+    const completeGold = collect([], gold, 0.86);
+    if (completeGold.length === PLAYER_LABELS.length) return completeGold;
   }
   if (legacy.length >= 2) return legacy;
   // Require several distinct gold glyphs before overriding a stray red/blue
@@ -242,11 +292,24 @@ export async function findPlayerLabels(image: HTMLImageElement, stage: Rect) {
     allTemplates.flatMap((templates, index) => templates.flatMap((template) =>
       scan(SCAN_WIDTH, height, fill, outline, template).map((p) => ({ ...p, index }))))
       .sort((a, b) => b.score - a.score);
+  const redsFound = candidatesFor(reds, whites);
+  const bluesFound = candidatesFor(blues, blueOutlines);
+  let matches = selectPlayerLabelMatches(redsFound, bluesFound,
+    candidatesFor(golds, goldOutlines), candidatesFor(greens, greenOutlines));
+  if (image.naturalWidth <= 400 && matches.length < PLAYER_LABELS.length &&
+      !redsFound.some((p) => p.score >= 0.73) && !bluesFound.some((p) => p.score >= 0.78)) {
+    for (let i = 0; i < golds.length; i++) {
+      const p = i * 4;
+      golds[i] = Number(isSoftGold(data[p], data[p + 1], data[p + 2]));
+    }
+    const smallGoldSet = selectSmallGoldSet(candidatesFor(golds, goldOutlines));
+    if (smallGoldSet.length && matches.every((p) =>
+      smallGoldSet.some((other) => p.index === other.index && labelsOverlap(p, other)))) {
+      matches = smallGoldSet;
+    }
+  }
   const result: Array<Point | undefined> = [];
-  for (const { x, y, template, index } of selectPlayerLabelMatches(
-    candidatesFor(reds, whites), candidatesFor(blues, blueOutlines),
-    candidatesFor(golds, goldOutlines), candidatesFor(greens, greenOutlines),
-  )) {
+  for (const { x, y, template, index } of matches) {
     const adjustment = LABEL_ADJUSTMENT[PLAYER_LABELS[index]];
     const centerX = (x + template.width / 2) / ratio + (adjustment?.x ?? 0);
     const centerY = top + (y + template.height / 2) / ratio + image.naturalWidth * 0.06 + (adjustment?.y ?? 0);

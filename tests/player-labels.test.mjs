@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { selectPlayerLabelMatches } from '../src/lib/findPlayerLabels.ts';
+import { selectPlayerLabelMatches, selectSmallGoldSet } from '../src/lib/findPlayerLabels.ts';
 
 const template = { width: 40, height: 20, red: [], white: [] };
 const match = (index, x, y, score) => ({ index, x, y, score, template });
@@ -65,4 +65,31 @@ test('weak green shapes do not override previous colors without four distinct la
   assert.deepEqual(selectPlayerLabelMatches(red, [], [], green), green);
   assert.deepEqual(selectPlayerLabelMatches(red, [], [], green.slice(0, 3)), red);
   assert.deepEqual(selectPlayerLabelMatches(red, [], [], [...green.slice(0, 3), match(3, 391, 311, .73)]), red);
+});
+
+test('four confident gold labels beat two stray enemy matches, but three do not', () => {
+  const red = [match(0, 3, 435, .75), match(1, 189, 687, .74)];
+  const gold = [match(1, 225, 575, .96), match(3, 388, 530, .94),
+    match(0, 176, 126, .91), match(2, 358, 639, .89)];
+  assert.deepEqual(selectPlayerLabelMatches(red, [], gold), gold);
+  assert.deepEqual(selectPlayerLabelMatches(red, [], gold.slice(0, 3)), red);
+});
+
+test('a compressed gold set needs all four separate glyphs and an unambiguous match', () => {
+  const gold = [match(1, 229, 576, .82), match(2, 360, 641, .76), match(0, 225, 578, .75),
+    match(0, 179, 127, .73), match(3, 388, 529, .72)];
+  assert.deepEqual(selectSmallGoldSet(gold), [gold[0], gold[1], gold[3], gold[4]]);
+  assert.deepEqual(selectSmallGoldSet(gold.slice(0, 4)), []);
+  assert.deepEqual(selectSmallGoldSet([...gold.slice(0, 4), match(3, 470, 230, .73), gold[4]]), []);
+  assert.deepEqual(selectSmallGoldSet(gold.map((p) => ({ ...p, score: Math.min(.79, p.score) }))), []);
+});
+
+test('a compressed 4th survives a higher-scoring 1st lookalike in the same spot', () => {
+  const gold = [match(0, 404, 544, .807), match(0, 192, 178, .789),
+    match(3, 403, 551, .777), match(1, 120, 324, .771), match(2, 110, 322, .735)];
+  assert.deepEqual(selectSmallGoldSet(gold), gold.slice(1, 3));
+  assert.deepEqual(selectSmallGoldSet(gold.slice(0, 4)), gold.slice(1, 4));
+  assert.deepEqual(selectSmallGoldSet(gold.filter((p) => p.index !== 3)), []);
+  const ambiguous = [...gold, match(2, 110, 322, .765)];
+  assert.deepEqual(selectSmallGoldSet(ambiguous), gold.slice(1, 3));
 });
