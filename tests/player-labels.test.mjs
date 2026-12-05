@@ -49,3 +49,20 @@ test('resampled gold glyphs need a complete, spatially distinct set', () => {
   assert.deepEqual(selectPlayerLabelMatches([], [], gold.slice(0, 3)), []);
   assert.deepEqual(selectPlayerLabelMatches([], [], [...gold.slice(0, 3), match(2, 456, 391, .73)]), []);
 });
+
+test('distinct green labels override stray legacy glyphs without mixing in enemy art', () => {
+  const red = [match(2, 500, 100, .92), match(3, 160, 170, .85)];
+  const green = [match(0, 130, 310, .95), match(1, 205, 320, .92),
+    match(2, 280, 380, .89), match(3, 360, 320, .80)];
+  assert.deepEqual(selectPlayerLabelMatches(red, [], [], green), green);
+  assert.deepEqual(selectPlayerLabelMatches(red, [], [], green.slice(0, 3)), green.slice(0, 3));
+});
+
+test('weak green shapes do not override previous colors without four distinct labels', () => {
+  const red = [match(0, 130, 310, .92)];
+  const green = [match(0, 390, 310, .83), match(1, 205, 320, .82),
+    match(2, 280, 380, .79), match(3, 360, 320, .73)];
+  assert.deepEqual(selectPlayerLabelMatches(red, [], [], green), green);
+  assert.deepEqual(selectPlayerLabelMatches(red, [], [], green.slice(0, 3)), red);
+  assert.deepEqual(selectPlayerLabelMatches(red, [], [], [...green.slice(0, 3), match(3, 391, 311, .73)]), red);
+});

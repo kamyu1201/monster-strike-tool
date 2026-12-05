@@ -58,8 +58,8 @@ function App() {
   const [lineLengthRatio, setLineLengthRatio] = useState(DEFAULT_LINE_LENGTH_RATIO);
   const [stageRatios, setStageRatios] = useState<StageRatios>(loadSavedRatios);
   const [blockRatios, setBlockRatios] = useState<BlockRatio[]>([]);
-  const [visionRatios, setVisionRatios] = useState<Point[]>([]);
-  const manualVisionLayout = useRef(false);
+  const [visionRatios, setRenderedVisionRatios] = useState<Point[]>([]);
+  const currentVisionRatios = useRef<Point[]>([]);
   const [visionNotice, setVisionNotice] = useState('');
   const [editMode, setEditMode] = useState<PlacementTool | null>(null);
   const [reverseShotMode, setReverseShotMode] = useState(false);
@@ -74,6 +74,13 @@ function App() {
     stage: Rect;
     promise: ReturnType<typeof findPlayerLabels>;
   } | null>(null);
+
+  const setVisionRatios = useCallback((update: Point[] | ((current: Point[]) => Point[])) => {
+    // File decoding may finish after the user has changed the layout.
+    const next = typeof update === 'function' ? update(currentVisionRatios.current) : update;
+    currentVisionRatios.current = next;
+    setRenderedVisionRatios(next);
+  }, []);
 
   const cancelLabelSelection = useCallback(() => {
     detectionVersion.current++;
@@ -158,7 +165,7 @@ function App() {
     setReflectionCount(DEFAULT_REFLECTION_COUNT);
     setLineLengthRatio(DEFAULT_LINE_LENGTH_RATIO);
     const stage = calcStageBounds(img.naturalWidth, img.naturalHeight, stageRatios);
-    if (!manualVisionLayout.current) {
+    if (currentVisionRatios.current.length === 0) {
       const matches = findVisionBaseRatios(img, stage);
       setVisionRatios(matches);
       setVisionNotice(matches.length ? `Visionを${matches.length}個検出` : '');
@@ -170,7 +177,7 @@ function App() {
       setSelectedLabel(index);
       void selectLabel(img, stage, index);
     }
-  }, [cancelLabelSelection, selectLabel, stageRatios]);
+  }, [cancelLabelSelection, selectLabel, setVisionRatios, stageRatios]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -197,16 +204,14 @@ function App() {
       setVisionNotice('Visionが見つかりません');
       return;
     }
-    manualVisionLayout.current = false;
     setVisionRatios(matches);
     setVisionNotice(`Visionを${matches.length}個検出`);
-  }, [image, stageBounds]);
+  }, [image, setVisionRatios, stageBounds]);
 
   const handleVisionsChange = useCallback((visions: Point[]) => {
-    manualVisionLayout.current = true;
     setVisionRatios(visions);
     setVisionNotice('');
-  }, []);
+  }, [setVisionRatios]);
 
   const handleCanvasTap = useCallback((point: Point) => {
     if (!stageBounds) return;
@@ -214,10 +219,7 @@ function App() {
     if (point.x < x || point.x > x + width || point.y < y || point.y > y + height) return;
 
     if (editMode) {
-      if (editMode === 'vision') {
-        manualVisionLayout.current = true;
-        setVisionNotice('');
-      }
+      if (editMode === 'vision') setVisionNotice('');
       const hitIndex = editMode === 'block'
         ? findBlockAtPoint(point, blockRects)
         : findVisionAtPoint(point, visionBases);
@@ -234,7 +236,7 @@ function App() {
     cancelLabelSelection();
     setSelectedLabel(null);
     setCharacterPos(point);
-  }, [stageBounds, editMode, blockRects, visionBases, cancelLabelSelection]);
+  }, [stageBounds, editMode, blockRects, visionBases, cancelLabelSelection, setVisionRatios]);
 
   const handleCharacterDrag = useCallback((point: Point) => {
     cancelLabelSelection();
@@ -244,10 +246,7 @@ function App() {
   const handlePlacementDrag = useCallback((tool: PlacementTool, index: number, point: Point) => {
     if (!stageBounds) return;
     const ratio = pointToBlockRatio(point, stageBounds);
-    if (tool === 'vision') {
-      manualVisionLayout.current = true;
-      setVisionNotice('');
-    }
+    if (tool === 'vision') setVisionNotice('');
     const setRatios = tool === 'block' ? setBlockRatios : setVisionRatios;
     setRatios((prev) => {
       if (!prev[index]) return prev;
@@ -257,7 +256,7 @@ function App() {
         : ratio;
       return next;
     });
-  }, [stageBounds]);
+  }, [stageBounds, setVisionRatios]);
 
   const handleStageRatiosChange = useCallback((ratios: StageRatios) => {
     cancelLabelSelection();

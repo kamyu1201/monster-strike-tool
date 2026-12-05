@@ -42,6 +42,16 @@ function isGoldOutline(r: number, g: number, b: number) {
   return r >= 171 && g >= 155 && b >= 124 && r >= b && g >= b - 5 && r - b <= 86;
 }
 
+// Multiplayer green labels shade from bright green to near-black, with a mint rim.
+function isGreen(r: number, g: number, b: number) {
+  return g >= 56 && g - r >= 37 && g - b >= 30 && r <= 108 && b <= 122;
+}
+
+function isGreenOutline(r: number, g: number, b: number) {
+  return r >= 134 && g >= 172 && b >= 139 && g - r >= 2 && g - r <= 92 &&
+    g - b >= -8 && g - b <= 85;
+}
+
 function isWhite(r: number, g: number, b: number) {
   return Math.min(r, g, b) >= 160 && Math.max(r, g, b) - Math.min(r, g, b) <= 58;
 }
@@ -151,7 +161,7 @@ function scan(
 type LabelMatch = Match & { index: number };
 
 export function selectPlayerLabelMatches(
-  red: LabelMatch[], blue: LabelMatch[], gold: LabelMatch[] = [],
+  red: LabelMatch[], blue: LabelMatch[], gold: LabelMatch[] = [], green: LabelMatch[] = [],
 ): LabelMatch[] {
   const close = (a: Match, b: Match) =>
     Math.abs(a.x + a.template.width / 2 - b.x - b.template.width / 2) < 20 &&
@@ -169,6 +179,16 @@ export function selectPlayerLabelMatches(
   // field. Don't let red enemy art take a slot or act as a fallback there.
   if (blueMatches.length >= 3 && redMatches.length <= 1) return collect([], blue, 0.76);
   const legacy = collect(redMatches, blue, 0.78);
+  const greenStrong = collect([], green, 0.84);
+  const greenSet = collect([...greenStrong], green, 0.76);
+  const greenSoft = collect([], green, 0.78);
+  const greenFull = greenSoft.length >= 3
+    ? collect(greenSoft, green, 0.72) : greenSoft;
+  // A consistent green field can defeat stray matches from enemy art. A weak
+  // or isolated green candidate must not displace an established label.
+  if (legacy.length <= 2 && (greenStrong.length >= 3 || greenFull.length === PLAYER_LABELS.length)) {
+    return greenStrong.length >= 3 ? greenSet : greenFull;
+  }
   if (legacy.length >= 2) return legacy;
   // Require several distinct gold glyphs before overriding a stray red/blue
   // match, and more evidence for a set with weaker individual scores.
@@ -179,7 +199,7 @@ export function selectPlayerLabelMatches(
   // when three strong-enough candidates can be completed by a distinct fourth.
   const softened = collect([], gold, 0.78);
   if (softened.length >= 3 && collect(softened, gold, 0.72).length === PLAYER_LABELS.length) return softened;
-  return collect([], gold, 0.89);
+  return collect(collect([], gold, 0.89), green, 0.89);
 }
 
 /** Finds the numbered labels in the screenshot, using only the app's own templates. */
@@ -205,6 +225,8 @@ export async function findPlayerLabels(image: HTMLImageElement, stage: Rect) {
   const blueOutlines = new Uint8Array(reds.length);
   const golds = new Uint8Array(reds.length);
   const goldOutlines = new Uint8Array(reds.length);
+  const greens = new Uint8Array(reds.length);
+  const greenOutlines = new Uint8Array(reds.length);
   for (let i = 0; i < reds.length; i++) {
     const p = i * 4;
     reds[i] = Number(isRed(data[p], data[p + 1], data[p + 2]));
@@ -213,6 +235,8 @@ export async function findPlayerLabels(image: HTMLImageElement, stage: Rect) {
     blueOutlines[i] = Number(isBlueOutline(data[p], data[p + 1], data[p + 2]));
     golds[i] = Number(isGold(data[p], data[p + 1], data[p + 2]));
     goldOutlines[i] = Number(isGoldOutline(data[p], data[p + 1], data[p + 2]));
+    greens[i] = Number(isGreen(data[p], data[p + 1], data[p + 2]));
+    greenOutlines[i] = Number(isGreenOutline(data[p], data[p + 1], data[p + 2]));
   }
   const candidatesFor = (fill: Uint8Array, outline: Uint8Array) =>
     allTemplates.flatMap((templates, index) => templates.flatMap((template) =>
@@ -220,7 +244,8 @@ export async function findPlayerLabels(image: HTMLImageElement, stage: Rect) {
       .sort((a, b) => b.score - a.score);
   const result: Array<Point | undefined> = [];
   for (const { x, y, template, index } of selectPlayerLabelMatches(
-    candidatesFor(reds, whites), candidatesFor(blues, blueOutlines), candidatesFor(golds, goldOutlines),
+    candidatesFor(reds, whites), candidatesFor(blues, blueOutlines),
+    candidatesFor(golds, goldOutlines), candidatesFor(greens, greenOutlines),
   )) {
     const adjustment = LABEL_ADJUSTMENT[PLAYER_LABELS[index]];
     const centerX = (x + template.width / 2) / ratio + (adjustment?.x ?? 0);
