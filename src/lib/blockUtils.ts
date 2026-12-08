@@ -6,14 +6,15 @@ export function blockRatiosToRects(
   blockRatios: BlockRatio[],
   stageBounds: Rect,
 ): Rect[] {
-  const blockSize = stageBounds.width * BLOCK_SIZE_RATIO;
-
-  return blockRatios.map((b) => ({
-    x: stageBounds.x + b.x * stageBounds.width - blockSize / 2,
-    y: stageBounds.y + b.y * stageBounds.height - blockSize / 2,
-    width: blockSize,
-    height: blockSize,
-  }));
+  return blockRatios.map((b) => {
+    const blockSize = stageBounds.width * (b.sizeRatio ?? BLOCK_SIZE_RATIO);
+    return {
+      x: stageBounds.x + b.x * stageBounds.width - blockSize / 2,
+      y: stageBounds.y + b.y * stageBounds.height - blockSize / 2,
+      width: blockSize,
+      height: blockSize,
+    };
+  });
 }
 
 /** Convert a tap point (image coords) to a block ratio relative to stage */

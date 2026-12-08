@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { scanBlocks } from '../src/lib/findBlocks.ts';
+import { BLOCK_COLORS, BLOCK_SAMPLE_X, BLOCK_SAMPLE_Y } from '../src/lib/blockSignatures.ts';
+
+const width = 480;
+const height = 420;
+const stage = { x: 20, y: 35, width: 440, height: 350 };
+const scale = width / 709;
+
+function render(tiles) {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const shade = ((Math.floor(x / 37) + Math.floor(y / 39)) % 2) * 32;
+      data.set([94 + shade, 113 + shade, 130 + shade, 255], (y * width + x) * 4);
+    }
+  }
+  for (const {x, y, kind, cover} of tiles) {
+    for (const [row, colors] of BLOCK_COLORS[kind].entries()) {
+      for (const [col, hex] of colors.split(' ').entries()) {
+        const dx = Math.round(BLOCK_SAMPLE_X[col] * scale);
+        const dy = Math.round(BLOCK_SAMPLE_Y[row] * scale);
+        const rgb = parseInt(hex, 16);
+        for (let oy = -1; oy <= 1; oy++) {
+          for (let ox = -1; ox <= 1; ox++) {
+            const jitter = ((x + y + dx + dy) % 7) - 3;
+            const color = cover && dx < 7 ? [41, 170, 72] :
+              [(rgb >> 16) + jitter, ((rgb >> 8) & 255) + jitter, (rgb & 255) + jitter];
+            data.set([...color, 255], 4 * ((y + dy + oy) * width + x + dx + ox));
+          }
+        }
+      }
+    }
+  }
+  return data;
+}
+
+test('finds both faces and anchors at their upper face, not the pedestal', () => {
+  const tiles = [{x: 180, y: 150, kind: 0}, {x: 240, y: 150, kind: 1}];
+  const result = scanBlocks(render(tiles), width, height, stage);
+  assert.equal(result.length, 2);
+  for (const t of tiles) assert.ok(result.some((p) => p.kind === t.kind && Math.hypot(p.x - t.x, p.y - t.y) <= 2));
+  assert.ok(result.every((p) => Math.abs(p.size - 88 * scale) < 3));
+});
+
+test('recovers a covered face next to a known tile, not a missing tile or a lone fragment', () => {
+  const hidden = {x: 180, y: 150, kind: 1, cover: true};
+  const visible = {x: 240, y: 150, kind: 0};
+  const result = scanBlocks(render([hidden, visible]), width, height, stage);
+  assert.equal(result.length, 2);
+  assert.ok(result.some((p) => p.kind === 1 && Math.hypot(p.x - hidden.x, p.y - hidden.y) <= 3));
+  assert.equal(scanBlocks(render([visible]), width, height, stage).length, 1);
+  assert.deepEqual(scanBlocks(render([hidden]), width, height, stage), []);
+});
+
+test('ignores square scenery and faces outside the playfield', () => {
+  assert.deepEqual(scanBlocks(render([{x: 240, y: 360, kind: 1}]), width, height,
+    {...stage, height: 300}), []);
+});

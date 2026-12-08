@@ -3,6 +3,7 @@ import type { Point, BlockRatio, Rect, PlacementTool } from './types';
 import { detectTurnCard } from './lib/detectTurnCard';
 import { PLAYER_LABELS, findPlayerLabels } from './lib/findPlayerLabels';
 import { findVisionBaseRatios } from './lib/findVisionBases';
+import { findBlockRatios } from './lib/findBlocks';
 import { calcStageBounds, type StageRatios } from './lib/stageBounds';
 import { blockRatiosToRects, pointToBlockRatio, findBlockAtPoint } from './lib/blockUtils';
 import { computeVisionPaths, findVisionAtPoint, visionRatiosToBases } from './lib/visionGeometry';
@@ -57,7 +58,9 @@ function App() {
   const [reflectionCount, setReflectionCount] = useState(DEFAULT_REFLECTION_COUNT);
   const [lineLengthRatio, setLineLengthRatio] = useState(DEFAULT_LINE_LENGTH_RATIO);
   const [stageRatios, setStageRatios] = useState<StageRatios>(loadSavedRatios);
-  const [blockRatios, setBlockRatios] = useState<BlockRatio[]>([]);
+  const [blockRatios, setRenderedBlockRatios] = useState<BlockRatio[]>([]);
+  const currentBlockRatios = useRef<BlockRatio[]>([]);
+  const [blockNotice, setBlockNotice] = useState('');
   const [visionRatios, setRenderedVisionRatios] = useState<Point[]>([]);
   const currentVisionRatios = useRef<Point[]>([]);
   const [visionNotice, setVisionNotice] = useState('');
@@ -74,6 +77,14 @@ function App() {
     stage: Rect;
     promise: ReturnType<typeof findPlayerLabels>;
   } | null>(null);
+
+  const setBlockRatios = useCallback((update: BlockRatio[] | ((current: BlockRatio[]) => BlockRatio[])) => {
+    // A file can finish decoding after the user edits or reloads a layout.
+    const next = typeof update === 'function' ? update(currentBlockRatios.current) : update;
+    currentBlockRatios.current = next;
+    setRenderedBlockRatios(next);
+    setBlockNotice('');
+  }, []);
 
   const setVisionRatios = useCallback((update: Point[] | ((current: Point[]) => Point[])) => {
     // File decoding may finish after the user has changed the layout.
@@ -172,12 +183,19 @@ function App() {
     } else {
       setVisionNotice('');
     }
+    if (currentBlockRatios.current.length === 0) {
+      const matches = findBlockRatios(img, stage);
+      if (matches.length) setBlockRatios(matches);
+      setBlockNotice(matches.length ? `Blockを${matches.length}個検出` : '');
+    } else {
+      setBlockNotice('');
+    }
     const index = detectTurnCard(img);
     if (index !== null) {
       setSelectedLabel(index);
       void selectLabel(img, stage, index);
     }
-  }, [cancelLabelSelection, selectLabel, setVisionRatios, stageRatios]);
+  }, [cancelLabelSelection, selectLabel, setBlockRatios, setVisionRatios, stageRatios]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -196,6 +214,17 @@ function App() {
     // Reset so same file can be selected again
     e.target.value = '';
   };
+
+  const handleDetectBlocks = useCallback(() => {
+    if (!image || !stageBounds) return;
+    const matches = findBlockRatios(image, stageBounds);
+    if (!matches.length) {
+      setBlockNotice('Blockが見つかりません');
+      return;
+    }
+    setBlockRatios(matches);
+    setBlockNotice(`Blockを${matches.length}個検出`);
+  }, [image, setBlockRatios, stageBounds]);
 
   const handleDetectVision = useCallback(() => {
     if (!image || !stageBounds) return;
@@ -224,19 +253,19 @@ function App() {
         ? findBlockAtPoint(point, blockRects)
         : findVisionAtPoint(point, visionBases);
       const setRatios = editMode === 'block' ? setBlockRatios : setVisionRatios;
-      if (hitIndex >= 0) {
-        setRatios((prev) => prev.filter((_, i) => i !== hitIndex));
-      } else {
-        const ratio = pointToBlockRatio(point, stageBounds);
-        setRatios((prev) => [...prev, ratio]);
-      }
+      const ratio = pointToBlockRatio(point, stageBounds);
+      setRatios((prev: BlockRatio[]) => {
+        if (hitIndex >= 0) return prev.filter((_, i) => i !== hitIndex);
+        const sizeRatio = editMode === 'block' ? prev.find((b) => b.sizeRatio !== undefined)?.sizeRatio : undefined;
+        return [...prev, sizeRatio === undefined ? ratio : { ...ratio, sizeRatio }];
+      });
       return;
     }
 
     cancelLabelSelection();
     setSelectedLabel(null);
     setCharacterPos(point);
-  }, [stageBounds, editMode, blockRects, visionBases, cancelLabelSelection, setVisionRatios]);
+  }, [stageBounds, editMode, blockRects, visionBases, cancelLabelSelection, setBlockRatios, setVisionRatios]);
 
   const handleCharacterDrag = useCallback((point: Point) => {
     cancelLabelSelection();
@@ -248,15 +277,15 @@ function App() {
     const ratio = pointToBlockRatio(point, stageBounds);
     if (tool === 'vision') setVisionNotice('');
     const setRatios = tool === 'block' ? setBlockRatios : setVisionRatios;
-    setRatios((prev) => {
+    setRatios((prev: BlockRatio[]) => {
       if (!prev[index]) return prev;
       const next = [...prev];
       next[index] = tool === 'vision'
         ? { x: Math.max(0, Math.min(1, ratio.x)), y: Math.max(0, Math.min(1, ratio.y)) }
-        : ratio;
+        : { ...prev[index], ...ratio };
       return next;
     });
-  }, [stageBounds, setVisionRatios]);
+  }, [stageBounds, setBlockRatios, setVisionRatios]);
 
   const handleStageRatiosChange = useCallback((ratios: StageRatios) => {
     cancelLabelSelection();
@@ -373,6 +402,8 @@ function App() {
             onReflectionCountChange={setReflectionCount}
             onBlocksChange={setBlockRatios}
             onVisionsChange={handleVisionsChange}
+            onDetectBlocks={handleDetectBlocks}
+            blockNotice={blockNotice}
             onDetectVision={handleDetectVision}
             visionNotice={visionNotice}
             onEditModeChange={handleEditModeChange}

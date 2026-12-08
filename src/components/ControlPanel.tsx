@@ -20,6 +20,8 @@ interface Props {
   onReflectionCountChange: (count: number) => void;
   onBlocksChange: (blocks: BlockRatio[]) => void;
   onVisionsChange: (visions: Point[]) => void;
+  onDetectBlocks: () => void;
+  blockNotice: string;
   onDetectVision: () => void;
   visionNotice: string;
   onEditModeChange: (mode: PlacementTool | null) => void;
@@ -43,6 +45,8 @@ export function ControlPanel({
   onReflectionCountChange,
   onBlocksChange,
   onVisionsChange,
+  onDetectBlocks,
+  blockNotice,
   onDetectVision,
   visionNotice,
   onEditModeChange,
@@ -233,6 +237,8 @@ export function ControlPanel({
         onEditModeChange={onEditModeChange}
         onBlocksChange={onBlocksChange}
         onVisionsChange={onVisionsChange}
+        onDetectBlocks={onDetectBlocks}
+        blockNotice={blockNotice}
         onDetectVision={onDetectVision}
         visionNotice={visionNotice}
         rightActions={(

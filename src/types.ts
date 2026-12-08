@@ -21,6 +21,7 @@ export type TurnOrder = 0 | 1 | 2 | 3;
 export interface BlockRatio {
   x: number; // center x as ratio of stage width
   y: number; // center y as ratio of stage height
+  sizeRatio?: number; // detected side length relative to stage width
 }
 
 export interface BlockPreset {

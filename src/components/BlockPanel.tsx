@@ -9,6 +9,8 @@ interface Props {
   onEditModeChange: (mode: PlacementTool | null) => void;
   onBlocksChange: (blocks: BlockRatio[]) => void;
   onVisionsChange: (visions: Point[]) => void;
+  onDetectBlocks: () => void;
+  blockNotice: string;
   onDetectVision: () => void;
   visionNotice: string;
   rightActions?: ReactNode;
@@ -21,6 +23,8 @@ export function BlockPanel({
   onEditModeChange,
   onBlocksChange,
   onVisionsChange,
+  onDetectBlocks,
+  blockNotice,
   onDetectVision,
   visionNotice,
   rightActions,
@@ -104,7 +108,12 @@ export function BlockPanel({
       )}
 
       {editMode === 'block' && (
-        <p className="text-xs text-orange-400">タップでブロック追加、ブロック上タップで削除</p>
+        <div className="flex items-center gap-2 text-orange-400 text-xs">
+          <button type="button" onClick={onDetectBlocks} className={actionClass}>
+            自動配置
+          </button>
+          <span role="status">{blockNotice || 'タップで追加・削除、ドラッグで移動'}</span>
+        </div>
       )}
 
       {showSave && (
