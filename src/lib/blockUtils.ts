@@ -1,20 +1,19 @@
 import type { Rect, BlockRatio } from '../types';
-import { BLOCK_SIZE_RATIO } from '../constants';
+import { BLOCK_SIZE_RATIO } from '../constants.ts';
 
 /** Convert block ratios (relative to stage) to pixel Rects */
 export function blockRatiosToRects(
   blockRatios: BlockRatio[],
   stageBounds: Rect,
 ): Rect[] {
-  return blockRatios.map((b) => {
-    const blockSize = stageBounds.width * (b.sizeRatio ?? BLOCK_SIZE_RATIO);
-    return {
-      x: stageBounds.x + b.x * stageBounds.width - blockSize / 2,
-      y: stageBounds.y + b.y * stageBounds.height - blockSize / 2,
-      width: blockSize,
-      height: blockSize,
-    };
-  });
+  const blockSize = stageBounds.width * BLOCK_SIZE_RATIO;
+
+  return blockRatios.map((b) => ({
+    x: stageBounds.x + b.x * stageBounds.width - blockSize / 2,
+    y: stageBounds.y + b.y * stageBounds.height - blockSize / 2,
+    width: blockSize,
+    height: blockSize,
+  }));
 }
 
 /** Convert a tap point (image coords) to a block ratio relative to stage */

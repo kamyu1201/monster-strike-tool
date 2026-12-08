@@ -124,9 +124,8 @@ export function findBlockRatios(image: HTMLImageElement, stage: Rect): BlockRati
   const yScale = height / span;
   const area = { x: stage.x * scale, y: (stage.y - top) * yScale, width: stage.width * scale, height: stage.height * yScale };
   return scanBlocks(ctx.getImageData(0, 0, SCAN_WIDTH, height).data, SCAN_WIDTH, height, area)
-    .map(({x, y, size}) => ({
+    .map(({x, y}) => ({
       x: (x - area.x) / area.width,
       y: (y - area.y) / area.height,
-      sizeRatio: size / area.width,
     }));
 }

@@ -49,7 +49,7 @@ export function BlockPanel({
   };
 
   const handleLoad = (preset: BlockPreset) => {
-    onBlocksChange([...preset.blocks]);
+    onBlocksChange(preset.blocks.map(({ x, y }) => ({ x, y })));
     onVisionsChange([...(preset.visions ?? [])]);
     setShowPresets(false);
   };

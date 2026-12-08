@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { blockRatiosToRects } from '../src/lib/blockUtils.ts';
+import { computeReflectionPath } from '../src/lib/reflectionGeometry.ts';
 import { scanBlocks } from '../src/lib/findBlocks.ts';
 import { BLOCK_COLORS, BLOCK_SAMPLE_X, BLOCK_SAMPLE_Y } from '../src/lib/blockSignatures.ts';
 
@@ -57,4 +59,16 @@ test('recovers a covered face next to a known tile, not a missing tile or a lone
 test('ignores square scenery and faces outside the playfield', () => {
   assert.deepEqual(scanBlocks(render([{x: 240, y: 360, kind: 1}]), width, height,
     {...stage, height: 300}), []);
+});
+
+test('uses the original collision size even for a saved detected block with a smaller face', () => {
+  const bounds = { x: 10, y: 20, width: 200, height: 300 };
+  const center = { x: 0.5, y: 0.5 };
+  const saved = { ...center, sizeRatio: 0.12 };
+  const [rect] = blockRatiosToRects([saved], bounds);
+  assert.deepEqual(rect, { x: 88.5, y: 148.5, width: 43, height: 43 });
+  assert.deepEqual(blockRatiosToRects([center], bounds), [rect]);
+  // This shot misses the visible face but clips the original, larger collision box.
+  const path = computeReflectionPath({ x: 30, y: 155 }, 0, bounds, 1, 400, [rect]);
+  assert.deepEqual(path[0].end, { x: 88.5, y: 155 });
 });

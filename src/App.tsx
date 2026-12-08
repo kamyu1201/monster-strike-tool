@@ -256,8 +256,7 @@ function App() {
       const ratio = pointToBlockRatio(point, stageBounds);
       setRatios((prev: BlockRatio[]) => {
         if (hitIndex >= 0) return prev.filter((_, i) => i !== hitIndex);
-        const sizeRatio = editMode === 'block' ? prev.find((b) => b.sizeRatio !== undefined)?.sizeRatio : undefined;
-        return [...prev, sizeRatio === undefined ? ratio : { ...ratio, sizeRatio }];
+        return [...prev, ratio];
       });
       return;
     }
@@ -282,7 +281,7 @@ function App() {
       const next = [...prev];
       next[index] = tool === 'vision'
         ? { x: Math.max(0, Math.min(1, ratio.x)), y: Math.max(0, Math.min(1, ratio.y)) }
-        : { ...prev[index], ...ratio };
+        : ratio;
       return next;
     });
   }, [stageBounds, setBlockRatios, setVisionRatios]);
