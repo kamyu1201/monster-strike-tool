@@ -1,6 +1,7 @@
 import { useRef, useEffect, useCallback } from 'react';
-import type { PlacementTool, Point, Rect, ReflectionSegment, VisionBase } from '../types';
+import type { Circle, PlacementTool, Point, Rect, ReflectionSegment, VisionBase } from '../types';
 import { findBlockAtPoint } from '../lib/blockUtils';
+import { enemyResizeHandle, findEnemyAtPoint } from '../lib/enemyGeometry';
 import { findVisionAtPoint } from '../lib/visionGeometry';
 
 interface Props {
@@ -11,6 +12,9 @@ interface Props {
   reverseSegments: ReflectionSegment[];
   blockRects: Rect[];
   visionBases: VisionBase[];
+  enemyCircles: Circle[];
+  selectedEnemy: number | null;
+  onEnemyResize: (index: number, radius: number) => void;
   visionSource: number | null;
   visionPaths: ReflectionSegment[][];
   editMode: PlacementTool | null;
@@ -147,6 +151,9 @@ export function StageCanvas({
   reverseSegments,
   blockRects,
   visionBases,
+  enemyCircles,
+  selectedEnemy,
+  onEnemyResize,
   visionSource,
   visionPaths,
   editMode,
@@ -157,7 +164,10 @@ export function StageCanvas({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const scaleRef = useRef(1);
   const hasScrolled = useRef(false);
-  const draggingRef = useRef<{ type: PlacementTool; index: number } | { type: 'character' } | null>(null);
+  const draggingRef = useRef<
+    { type: PlacementTool; index: number; offset?: Point } | { type: 'character' } |
+    { type: 'resizeEnemy'; index: number; origin: Point; radius: number } | null
+  >(null);
   const hasDragged = useRef(false);
 
   // Auto-scroll to show stage area after image loads
@@ -351,6 +361,29 @@ export function StageCanvas({
       ctx.stroke();
     }
 
+    for (const [index, enemy] of enemyCircles.entries()) {
+      const selected = editMode === 'enemy' && index === selectedEnemy;
+      ctx.beginPath();
+      ctx.arc(enemy.x * scale, enemy.y * scale, enemy.radius * scale, 0, Math.PI * 2);
+      ctx.strokeStyle = '#4c0519';
+      ctx.lineWidth = selected ? 5 : 4;
+      ctx.stroke();
+      ctx.strokeStyle = selected ? '#fda4af' : '#fb7185';
+      ctx.lineWidth = selected ? 2.5 : 2;
+      ctx.stroke();
+    }
+
+    if (editMode === 'enemy' && selectedEnemy !== null && enemyCircles[selectedEnemy]) {
+      const { x, y } = enemyResizeHandle(enemyCircles[selectedEnemy]);
+      ctx.beginPath();
+      ctx.arc(x * scale, y * scale, 9, 0, Math.PI * 2);
+      ctx.fillStyle = '#9f1239';
+      ctx.fill();
+      ctx.strokeStyle = '#fff1f2';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
     // Keep the unfilled marker legible over both the screenshot and the routes.
     if (characterPos) {
       const x = characterPos.x * scale;
@@ -378,7 +411,7 @@ export function StageCanvas({
       ctx.lineWidth = 1;
       ctx.stroke();
     }
-  }, [image, stageBounds, characterPos, segments, reverseSegments, blockRects, visionBases, visionSource, visionPaths]);
+  }, [image, stageBounds, characterPos, segments, reverseSegments, blockRects, visionBases, visionSource, visionPaths, enemyCircles, editMode, selectedEnemy]);
 
   useEffect(() => {
     draw();
@@ -404,12 +437,26 @@ export function StageCanvas({
       const scale = scaleRef.current;
       const point = getImagePoint(e, canvas, scale);
 
+      if (editMode === 'enemy' && selectedEnemy !== null && enemyCircles[selectedEnemy]) {
+        const enemy = enemyCircles[selectedEnemy];
+        const handle = enemyResizeHandle(enemy);
+        const insideOtherThanHandle = Math.hypot(point.x - enemy.x, point.y - enemy.y) * scale < 4;
+        if (!insideOtherThanHandle && Math.hypot(point.x - handle.x, point.y - handle.y) * scale <= 17) {
+          e.preventDefault();
+          hasDragged.current = true;
+          draggingRef.current = { type: 'resizeEnemy', index: selectedEnemy, origin: point, radius: enemy.radius };
+          return;
+        }
+      }
+
       if (editMode) {
-        const hitIndex = editMode === 'block'
+        const hitIndex = editMode === 'enemy' ? findEnemyAtPoint(point, enemyCircles) : editMode === 'block'
           ? findBlockAtPoint(point, blockRects) : findVisionAtPoint(point, visionBases);
         if (hitIndex >= 0) {
           e.preventDefault();
-          draggingRef.current = { type: editMode, index: hitIndex };
+          const enemy = editMode === 'enemy' ? enemyCircles[hitIndex] : undefined;
+          const offset = enemy ? { x: enemy.x - point.x, y: enemy.y - point.y } : undefined;
+          draggingRef.current = { type: editMode, index: hitIndex, offset };
           hasDragged.current = false;
         }
       } else if (isNearCharacter(point)) {
@@ -426,8 +473,13 @@ export function StageCanvas({
       const point = getImagePoint(e, canvas, scale);
       hasDragged.current = true;
 
-      if (draggingRef.current.type !== 'character') {
-        onPlacementDrag(draggingRef.current.type, draggingRef.current.index, point);
+      const drag = draggingRef.current;
+      if (drag.type === 'resizeEnemy') {
+        const delta = (point.x - drag.origin.x + point.y - drag.origin.y) * Math.SQRT1_2;
+        onEnemyResize(drag.index, drag.radius + delta);
+      } else if (drag.type !== 'character') {
+        const target = drag.offset ? { x: point.x + drag.offset.x, y: point.y + drag.offset.y } : point;
+        onPlacementDrag(drag.type, drag.index, target);
       } else {
         onCharacterDrag(point);
       }
@@ -444,6 +496,7 @@ export function StageCanvas({
     canvas.addEventListener('mousedown', handleStart);
     canvas.addEventListener('mousemove', handleMove);
     canvas.addEventListener('mouseup', handleEnd);
+    canvas.addEventListener('mouseleave', handleEnd);
 
     return () => {
       canvas.removeEventListener('touchstart', handleStart);
@@ -453,8 +506,9 @@ export function StageCanvas({
       canvas.removeEventListener('mousedown', handleStart);
       canvas.removeEventListener('mousemove', handleMove);
       canvas.removeEventListener('mouseup', handleEnd);
+      canvas.removeEventListener('mouseleave', handleEnd);
     };
-  }, [editMode, blockRects, visionBases, characterPos, image, onPlacementDrag, onCharacterDrag]);
+  }, [editMode, blockRects, visionBases, enemyCircles, selectedEnemy, characterPos, image, onPlacementDrag, onCharacterDrag, onEnemyResize]);
 
   const handleTap = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
     // Skip if we just finished a drag

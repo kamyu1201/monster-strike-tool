@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback, useRef } from 'react';
-import type { Point, BlockRatio, Rect, PlacementTool } from './types';
+import type { Point, BlockRatio, EnemyPlacement, Rect, PlacementTool } from './types';
 import { detectTurnCard } from './lib/detectTurnCard';
 import { PLAYER_LABELS, findPlayerLabels } from './lib/findPlayerLabels';
 import { findVisionBaseRatios } from './lib/findVisionBases';
@@ -7,6 +7,9 @@ import { findBlockRatios } from './lib/findBlocks';
 import { calcStageBounds, type StageRatios } from './lib/stageBounds';
 import { blockRatiosToRects, pointToBlockRatio, findBlockAtPoint } from './lib/blockUtils';
 import { computeVisionPaths, findVisionAtPoint, visionRatiosToBases } from './lib/visionGeometry';
+import {
+  clampEnemyRadiusRatio, DEFAULT_ENEMY_RADIUS_RATIO, enemyPlacementsToCircles, findEnemyAtPoint,
+} from './lib/enemyGeometry';
 import { useReflectionLine } from './hooks/useReflectionLine';
 import { StageCanvas } from './components/StageCanvas';
 import { ControlPanel } from './components/ControlPanel';
@@ -59,11 +62,12 @@ function App() {
   const [lineLengthRatio, setLineLengthRatio] = useState(DEFAULT_LINE_LENGTH_RATIO);
   const [stageRatios, setStageRatios] = useState<StageRatios>(loadSavedRatios);
   const [blockRatios, setRenderedBlockRatios] = useState<BlockRatio[]>([]);
-  const currentBlockRatios = useRef<BlockRatio[]>([]);
   const [blockNotice, setBlockNotice] = useState('');
   const [visionRatios, setRenderedVisionRatios] = useState<Point[]>([]);
   const currentVisionRatios = useRef<Point[]>([]);
   const [visionNotice, setVisionNotice] = useState('');
+  const [enemyPlacements, setEnemyPlacements] = useState<EnemyPlacement[]>([]);
+  const [selectedEnemy, setSelectedEnemy] = useState<number | null>(null);
   const [editMode, setEditMode] = useState<PlacementTool | null>(null);
   const [reverseShotMode, setReverseShotMode] = useState(false);
   const [showBounds, setShowBounds] = useState(false);
@@ -79,10 +83,7 @@ function App() {
   } | null>(null);
 
   const setBlockRatios = useCallback((update: BlockRatio[] | ((current: BlockRatio[]) => BlockRatio[])) => {
-    // A file can finish decoding after the user edits or reloads a layout.
-    const next = typeof update === 'function' ? update(currentBlockRatios.current) : update;
-    currentBlockRatios.current = next;
-    setRenderedBlockRatios(next);
+    setRenderedBlockRatios(update);
     setBlockNotice('');
   }, []);
 
@@ -115,6 +116,9 @@ function App() {
     return blockRatiosToRects(blockRatios, stageBounds);
   }, [blockRatios, stageBounds]);
 
+  const enemyCircles = useMemo(() => stageBounds
+    ? enemyPlacementsToCircles(enemyPlacements, stageBounds) : [], [enemyPlacements, stageBounds]);
+
   const segments = useReflectionLine(
     characterPos,
     angle,
@@ -122,13 +126,14 @@ function App() {
     reflectionCount,
     lineLength,
     blockRects,
+    enemyCircles,
   );
 
   const visionBases = useMemo(() =>
     stageBounds ? visionRatiosToBases(visionRatios, stageBounds) : [], [stageBounds, visionRatios]);
   const vision = useMemo(() => stageBounds
-    ? computeVisionPaths(segments, visionBases, stageBounds, blockRects)
-    : { source: null, paths: [] }, [segments, visionBases, stageBounds, blockRects]);
+    ? computeVisionPaths(segments, visionBases, stageBounds, blockRects, enemyCircles)
+    : { source: null, paths: [] }, [segments, visionBases, stageBounds, blockRects, enemyCircles]);
 
   const reverseSegments = useReflectionLine(
     reverseShotMode ? characterPos : null,
@@ -137,6 +142,7 @@ function App() {
     REVERSE_SHOT_REFLECTION_COUNT,
     lineLength,
     blockRects,
+    enemyCircles,
   );
 
   const selectLabel = useCallback(async (image: HTMLImageElement, stage: Rect, index: number) => {
@@ -183,19 +189,13 @@ function App() {
     } else {
       setVisionNotice('');
     }
-    if (currentBlockRatios.current.length === 0) {
-      const matches = findBlockRatios(img, stage);
-      if (matches.length) setBlockRatios(matches);
-      setBlockNotice(matches.length ? `Blockを${matches.length}個検出` : '');
-    } else {
-      setBlockNotice('');
-    }
+    setBlockNotice('');
     const index = detectTurnCard(img);
     if (index !== null) {
       setSelectedLabel(index);
       void selectLabel(img, stage, index);
     }
-  }, [cancelLabelSelection, selectLabel, setBlockRatios, setVisionRatios, stageRatios]);
+  }, [cancelLabelSelection, selectLabel, setVisionRatios, stageRatios]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -247,6 +247,18 @@ function App() {
     const { x, y, width, height } = stageBounds;
     if (point.x < x || point.x > x + width || point.y < y || point.y > y + height) return;
 
+    if (editMode === 'enemy') {
+      const hit = findEnemyAtPoint(point, enemyCircles);
+      if (hit >= 0) {
+        setSelectedEnemy(hit);
+      } else {
+        const ratio = pointToBlockRatio(point, stageBounds);
+        setEnemyPlacements((prev) => [...prev, { ...ratio, radiusRatio: DEFAULT_ENEMY_RADIUS_RATIO }]);
+        setSelectedEnemy(enemyPlacements.length);
+      }
+      return;
+    }
+
     if (editMode) {
       if (editMode === 'vision') setVisionNotice('');
       const hitIndex = editMode === 'block'
@@ -264,7 +276,7 @@ function App() {
     cancelLabelSelection();
     setSelectedLabel(null);
     setCharacterPos(point);
-  }, [stageBounds, editMode, blockRects, visionBases, cancelLabelSelection, setBlockRatios, setVisionRatios]);
+  }, [stageBounds, editMode, blockRects, visionBases, enemyCircles, enemyPlacements.length, cancelLabelSelection, setBlockRatios, setVisionRatios]);
 
   const handleCharacterDrag = useCallback((point: Point) => {
     cancelLabelSelection();
@@ -274,6 +286,15 @@ function App() {
   const handlePlacementDrag = useCallback((tool: PlacementTool, index: number, point: Point) => {
     if (!stageBounds) return;
     const ratio = pointToBlockRatio(point, stageBounds);
+    if (tool === 'enemy') {
+      setSelectedEnemy(index);
+      setEnemyPlacements((prev) => prev.map((enemy, i) => i === index ? {
+        ...enemy,
+        x: Math.max(0, Math.min(1, ratio.x)),
+        y: Math.max(0, Math.min(1, ratio.y)),
+      } : enemy));
+      return;
+    }
     if (tool === 'vision') setVisionNotice('');
     const setRatios = tool === 'block' ? setBlockRatios : setVisionRatios;
     setRatios((prev: BlockRatio[]) => {
@@ -285,6 +306,23 @@ function App() {
       return next;
     });
   }, [stageBounds, setBlockRatios, setVisionRatios]);
+
+  const handleEnemyResize = useCallback((index: number, radius: number) => {
+    if (!stageBounds) return;
+    const radiusRatio = clampEnemyRadiusRatio(radius / stageBounds.width);
+    setEnemyPlacements((prev) => prev.map((enemy, i) => i === index ? { ...enemy, radiusRatio } : enemy));
+  }, [stageBounds]);
+
+  const handleEnemiesChange = useCallback((enemies: EnemyPlacement[]) => {
+    setSelectedEnemy(null);
+    setEnemyPlacements(enemies);
+  }, []);
+
+  const handleDeleteEnemy = useCallback(() => {
+    if (selectedEnemy === null) return;
+    setEnemyPlacements((prev) => prev.filter((_, index) => index !== selectedEnemy));
+    setSelectedEnemy(null);
+  }, [selectedEnemy]);
 
   const handleStageRatiosChange = useCallback((ratios: StageRatios) => {
     cancelLabelSelection();
@@ -362,6 +400,9 @@ function App() {
             editMode={editMode}
             onCanvasTap={handleCanvasTap}
             visionBases={visionBases}
+            enemyCircles={enemyCircles}
+            selectedEnemy={selectedEnemy}
+            onEnemyResize={handleEnemyResize}
             visionSource={vision.source}
             visionPaths={vision.paths}
             onPlacementDrag={handlePlacementDrag}
@@ -389,6 +430,10 @@ function App() {
             reflectionCount={reflectionCount}
             blocks={blockRatios}
             visions={visionRatios}
+            enemies={enemyPlacements}
+            hasSelectedEnemy={selectedEnemy !== null}
+            onEnemiesChange={handleEnemiesChange}
+            onDeleteEnemy={handleDeleteEnemy}
             editMode={editMode}
             reverseShotMode={reverseShotMode}
             onFlipVertical={handleFlipVertical}

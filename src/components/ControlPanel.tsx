@@ -1,6 +1,6 @@
 import { useRef, useCallback, useEffect } from 'react';
 import { ANGLE_STEP, ANGLE_STEP_FAST } from '../constants';
-import type { BlockRatio, PlacementTool, Point } from '../types';
+import type { BlockRatio, EnemyPlacement, PlacementTool, Point } from '../types';
 import { BlockPanel } from './BlockPanel';
 import { PLAYER_LABELS } from '../lib/findPlayerLabels';
 
@@ -8,6 +8,10 @@ interface Props {
   reflectionCount: number;
   blocks: BlockRatio[];
   visions: Point[];
+  enemies: EnemyPlacement[];
+  hasSelectedEnemy: boolean;
+  onEnemiesChange: (enemies: EnemyPlacement[]) => void;
+  onDeleteEnemy: () => void;
   editMode: PlacementTool | null;
   reverseShotMode: boolean;
   onFlipVertical: () => void;
@@ -33,6 +37,10 @@ export function ControlPanel({
   reflectionCount,
   blocks,
   visions,
+  enemies,
+  hasSelectedEnemy,
+  onEnemiesChange,
+  onDeleteEnemy,
   editMode,
   reverseShotMode,
   onFlipVertical,
@@ -233,6 +241,10 @@ export function ControlPanel({
       <BlockPanel
         blocks={blocks}
         visions={visions}
+        enemies={enemies}
+        hasSelectedEnemy={hasSelectedEnemy}
+        onEnemiesChange={onEnemiesChange}
+        onDeleteEnemy={onDeleteEnemy}
         editMode={editMode}
         onEditModeChange={onEditModeChange}
         onBlocksChange={onBlocksChange}

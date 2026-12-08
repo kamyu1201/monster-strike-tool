@@ -1,4 +1,4 @@
-import type { Point, Rect, ReflectionSegment, VisionBase } from '../types';
+import type { Circle, Point, Rect, ReflectionSegment, VisionBase } from '../types';
 import { VISION_DIAMETER_RATIO, VISION_REFLECTION_COUNT } from '../constants.ts';
 import { computeReflectionPath } from './reflectionGeometry.ts';
 
@@ -38,6 +38,7 @@ export function computeVisionPaths(
   bases: VisionBase[],
   bounds: Rect,
   blocks: Rect[],
+  enemies: Circle[] = [],
 ): { source: number | null; paths: ReflectionSegment[][] } {
   if (bases.length < 2) return { source: null, paths: [] };
 
@@ -58,7 +59,7 @@ export function computeVisionPaths(
     return {
       source,
       paths: bases.flatMap(({ x, y }, index) => index === source ? [] : [
-        computeReflectionPath({ x, y }, angle, bounds, VISION_REFLECTION_COUNT, Infinity, blocks),
+        computeReflectionPath({ x, y }, angle, bounds, VISION_REFLECTION_COUNT, Infinity, blocks, enemies),
       ]),
     };
   }

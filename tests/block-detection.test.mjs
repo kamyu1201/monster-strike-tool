@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { blockRatiosToRects } from '../src/lib/blockUtils.ts';
 import { computeReflectionPath } from '../src/lib/reflectionGeometry.ts';
-import { scanBlocks } from '../src/lib/findBlocks.ts';
+import { findBlockRatios, scanBlocks } from '../src/lib/findBlocks.ts';
 import { BLOCK_COLORS, BLOCK_SAMPLE_X, BLOCK_SAMPLE_Y } from '../src/lib/blockSignatures.ts';
 
 const width = 480;
@@ -71,4 +71,30 @@ test('uses the original collision size even for a saved detected block with a sm
   // This shot misses the visible face but clips the original, larger collision box.
   const path = computeReflectionPath({ x: 30, y: 155 }, 0, bounds, 1, 400, [rect]);
   assert.deepEqual(path[0].end, { x: 88.5, y: 155 });
+});
+
+test('detected placements retain x and move 2 source-image pixels down at both image scales', () => {
+  const imageData = render([{x: 180, y: 150, kind: 0}]);
+  const scanArea = { x: 20, y: 35, width: 440, height: 385 };
+  const [match] = scanBlocks(imageData, width, height, scanArea);
+  assert.ok(match);
+  const documentBefore = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: { createElement: () => ({ getContext: () => ({
+      drawImage() {},
+      getImageData: () => ({ data: imageData }),
+    }) }) },
+  });
+  try {
+    for (const factor of [1, 2]) {
+      const bounds = Object.fromEntries(Object.entries(scanArea).map(([k, v]) => [k, v * factor]));
+      const [placement] = findBlockRatios({ naturalWidth: width * factor, naturalHeight: height * factor }, bounds);
+      assert.equal(placement.x * bounds.width + bounds.x, match.x * factor);
+      assert.equal(placement.y * bounds.height + bounds.y, match.y * factor + 2);
+    }
+  } finally {
+    if (documentBefore) Object.defineProperty(globalThis, 'document', documentBefore);
+    else delete globalThis.document;
+  }
 });

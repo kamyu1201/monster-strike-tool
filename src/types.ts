@@ -27,10 +27,19 @@ export interface BlockPreset {
   name: string;
   blocks: BlockRatio[];
   visions?: Point[];
+  enemies?: EnemyPlacement[];
 }
 
 
-export type PlacementTool = 'block' | 'vision';
+export type PlacementTool = 'block' | 'vision' | 'enemy';
+
+export interface EnemyPlacement extends Point {
+  radiusRatio: number;
+}
+
+export interface Circle extends Point {
+  radius: number;
+}
 
 export interface VisionBase extends Point {
   radius: number;

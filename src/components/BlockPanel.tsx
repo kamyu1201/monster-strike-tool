@@ -1,10 +1,14 @@
 import { useState, type ReactNode } from 'react';
-import type { BlockRatio, BlockPreset, PlacementTool, Point } from '../types';
+import type { BlockRatio, EnemyPlacement, BlockPreset, PlacementTool, Point } from '../types';
 import { loadPresets, addPreset, deletePreset } from '../lib/blockPresets';
 
 interface Props {
   blocks: BlockRatio[];
   visions: Point[];
+  enemies: EnemyPlacement[];
+  hasSelectedEnemy: boolean;
+  onEnemiesChange: (enemies: EnemyPlacement[]) => void;
+  onDeleteEnemy: () => void;
   editMode: PlacementTool | null;
   onEditModeChange: (mode: PlacementTool | null) => void;
   onBlocksChange: (blocks: BlockRatio[]) => void;
@@ -19,6 +23,10 @@ interface Props {
 export function BlockPanel({
   blocks,
   visions,
+  enemies,
+  hasSelectedEnemy,
+  onEnemiesChange,
+  onDeleteEnemy,
   editMode,
   onEditModeChange,
   onBlocksChange,
@@ -35,13 +43,14 @@ export function BlockPanel({
   const [showSave, setShowSave] = useState(false);
 
   const editingVision = editMode === 'vision';
-  const activeCount = editingVision ? visions.length : blocks.length;
-  const hasLayout = blocks.length > 0 || visions.length > 0;
+  const editingEnemy = editMode === 'enemy';
+  const activeCount = editingEnemy ? enemies.length : editingVision ? visions.length : blocks.length;
+  const hasLayout = blocks.length > 0 || visions.length > 0 || enemies.length > 0;
   const actionClass = 'px-1 min-[430px]:px-1.5 h-8 bg-gray-700 rounded text-gray-300 text-[10px] min-[430px]:text-xs active:bg-gray-600 select-none';
 
   const handleSave = () => {
     if (!saveName.trim() || !hasLayout) return;
-    const preset: BlockPreset = { name: saveName.trim(), blocks: [...blocks], visions: [...visions] };
+    const preset: BlockPreset = { name: saveName.trim(), blocks: [...blocks], visions: [...visions], enemies: [...enemies] };
     const updated = addPreset(saveName.trim(), preset);
     setPresets(updated);
     setSaveName('');
@@ -51,6 +60,7 @@ export function BlockPanel({
   const handleLoad = (preset: BlockPreset) => {
     onBlocksChange(preset.blocks.map(({ x, y }) => ({ x, y })));
     onVisionsChange([...(preset.visions ?? [])]);
+    onEnemiesChange([...(preset.enemies ?? [])]);
     setShowPresets(false);
   };
 
@@ -78,8 +88,18 @@ export function BlockPanel({
             Vision
           </button>
 
+          <button
+            type="button"
+            onClick={() => onEditModeChange(editingEnemy ? null : 'enemy')}
+            aria-pressed={editingEnemy}
+            aria-label="敵配置"
+            className={`${actionClass} ${editingEnemy ? '!bg-rose-700 !text-white' : ''}`}
+          >
+            敵
+          </button>
+
           {activeCount > 0 && (
-            <button onClick={() => editingVision ? onVisionsChange([]) : onBlocksChange([])} className={actionClass}>
+            <button onClick={() => editingEnemy ? onEnemiesChange([]) : editingVision ? onVisionsChange([]) : onBlocksChange([])} className={actionClass}>
               全削除
             </button>
           )}
@@ -104,6 +124,15 @@ export function BlockPanel({
             自動配置
           </button>
           <span role="status">{visionNotice || 'タップで追加・削除、ドラッグで移動'}</span>
+        </div>
+      )}
+
+      {editingEnemy && (
+        <div className="flex items-center gap-2 text-rose-300 text-xs">
+          {hasSelectedEnemy && (
+            <button type="button" onClick={onDeleteEnemy} className={actionClass}>選択中の敵を削除</button>
+          )}
+          <span>タップで追加・選択、右下の丸でサイズ調整</span>
         </div>
       )}
 
@@ -145,7 +174,7 @@ export function BlockPanel({
                   onClick={() => handleLoad(p)}
                   className="flex-1 text-left h-8 px-2 bg-gray-800 rounded text-white text-xs hover:bg-gray-700 active:bg-gray-700"
                 >
-                  {p.name}（Block {p.blocks.length}・Vision {p.visions?.length ?? 0}）
+                  {p.name}（Block {p.blocks.length}・Vision {p.visions?.length ?? 0}・敵 {p.enemies?.length ?? 0}）
                 </button>
                 <button
                   onClick={() => handleDelete(p.name)}

@@ -1,10 +1,16 @@
-import type { Point, Rect, ReflectionSegment } from '../types';
+import type { Circle, Point, Rect, ReflectionSegment } from '../types';
 
 type WallType = 'horizontal' | 'vertical';
 
 interface WallHit {
   point: Point;
   wallType: WallType;
+  t: number;
+}
+
+interface CircleHit {
+  point: Point;
+  normal: Point;
   t: number;
 }
 
@@ -17,7 +23,7 @@ interface WallSegment {
 
 /**
  * Compute reflection segments for a ray starting at `origin` with `angleDeg`
- * bouncing inside `bounds` (and off `blocks`) for up to `maxReflections` wall hits,
+ * bouncing inside `bounds` and off blocks or circular enemies for up to `maxReflections` hits,
  * with a maximum total line length of `maxLength`.
  */
 export function computeReflectionPath(
@@ -27,6 +33,7 @@ export function computeReflectionPath(
   maxReflections: number,
   maxLength: number,
   blocks: Rect[] = [],
+  enemies: Circle[] = [],
 ): ReflectionSegment[] {
   const segments: ReflectionSegment[] = [];
   const angleRad = (angleDeg * Math.PI) / 180;
@@ -43,7 +50,9 @@ export function computeReflectionPath(
   );
 
   for (let i = 0; i <= maxReflections && remainingLength > 0.1; i++) {
-    const hit = findNearestWall(current, dx, dy, walls);
+    const wallHit = findNearestWall(current, dx, dy, walls);
+    const enemyHit = findNearestCircle(current, dx, dy, enemies);
+    const hit = enemyHit && (!wallHit || enemyHit.t < wallHit.t) ? enemyHit : wallHit;
     if (!hit) break;
 
     const segLen = distance(current, hit.point);
@@ -62,7 +71,14 @@ export function computeReflectionPath(
     current = hit.point;
 
     // Reflect direction
-    if (hit.wallType === 'vertical') {
+    if ('normal' in hit) {
+      const projection = dx * hit.normal.x + dy * hit.normal.y;
+      dx -= 2 * projection * hit.normal.x;
+      dy -= 2 * projection * hit.normal.y;
+      const speed = Math.hypot(dx, dy);
+      dx /= speed;
+      dy /= speed;
+    } else if (hit.wallType === 'vertical') {
       dx = -dx;
     } else {
       dy = -dy;
@@ -152,6 +168,24 @@ function findNearestWall(
   }
 
   return bestHit;
+}
+
+function findNearestCircle(origin: Point, dx: number, dy: number, circles: Circle[]): CircleHit | null {
+  let best: CircleHit | null = null;
+  for (const { x, y, radius } of circles) {
+    const ox = origin.x - x;
+    const oy = origin.y - y;
+    const b = ox * dx + oy * dy;
+    const c = ox * ox + oy * oy - radius * radius;
+    const discriminant = b * b - c;
+    if (b >= 0 || discriminant <= 1e-8) continue;
+    // Only entering hits reflect. A shot starting inside an enemy can leave it.
+    const t = -b - Math.sqrt(discriminant);
+    if (t <= 1e-6 || (best && t >= best.t)) continue;
+    const point = { x: origin.x + dx * t, y: origin.y + dy * t };
+    best = { point, t, normal: { x: (point.x - x) / radius, y: (point.y - y) / radius } };
+  }
+  return best;
 }
 
 function isPointInsideRect(point: Point, rect: Rect): boolean {

@@ -4,6 +4,7 @@ import { BLOCK_COLORS, BLOCK_SAMPLE_X, BLOCK_SAMPLE_Y } from './blockSignatures.
 const REFERENCE_WIDTH = 709;
 const SCAN_WIDTH = 480;
 const TILE = 88;
+const BLOCK_PLACEMENT_Y_OFFSET_PX = 2; // source image pixels, not scan or display pixels
 const SCALES = [0.94, 0.98, 1, 1.04, 1.09];
 const FULL_LIMIT = 31;
 const PART_LIMIT = 20;
@@ -126,6 +127,6 @@ export function findBlockRatios(image: HTMLImageElement, stage: Rect): BlockRati
   return scanBlocks(ctx.getImageData(0, 0, SCAN_WIDTH, height).data, SCAN_WIDTH, height, area)
     .map(({x, y}) => ({
       x: (x - area.x) / area.width,
-      y: (y - area.y) / area.height,
+      y: (y - area.y + BLOCK_PLACEMENT_Y_OFFSET_PX * yScale) / area.height,
     }));
 }
