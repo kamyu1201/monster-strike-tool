@@ -5,7 +5,9 @@ import { PLAYER_LABELS, findPlayerLabels } from './lib/findPlayerLabels';
 import { findVisionBaseRatios } from './lib/findVisionBases';
 import { findBlockRatios } from './lib/findBlocks';
 import { calcStageBounds, type StageRatios } from './lib/stageBounds';
-import { blockRatiosToRects, pointToBlockRatio, findBlockAtPoint } from './lib/blockUtils';
+import {
+  blockRatiosToRects, pointToBlockRatio, findBlockAtPoint, nudgePlacement, rememberPlacement, forgetPlacement,
+} from './lib/blockUtils';
 import { computeVisionPaths, findVisionAtPoint, visionRatiosToBases } from './lib/visionGeometry';
 import {
   clampEnemyRadiusRatio, DEFAULT_ENEMY_RADIUS_RATIO, enemyPlacementsToCircles, findEnemyAtPoint,
@@ -68,6 +70,7 @@ function App() {
   const [visionNotice, setVisionNotice] = useState('');
   const [enemyPlacements, setEnemyPlacements] = useState<EnemyPlacement[]>([]);
   const [selectedEnemy, setSelectedEnemy] = useState<number | null>(null);
+  const placementHistory = useRef<Record<PlacementTool, number[]>>({ block: [], vision: [], enemy: [] });
   const [editMode, setEditMode] = useState<PlacementTool | null>(null);
   const [reverseShotMode, setReverseShotMode] = useState(false);
   const [showBounds, setShowBounds] = useState(false);
@@ -83,12 +86,14 @@ function App() {
   } | null>(null);
 
   const setBlockRatios = useCallback((update: BlockRatio[] | ((current: BlockRatio[]) => BlockRatio[])) => {
+    if (Array.isArray(update)) placementHistory.current.block = [];
     setRenderedBlockRatios(update);
     setBlockNotice('');
   }, []);
 
   const setVisionRatios = useCallback((update: Point[] | ((current: Point[]) => Point[])) => {
     // File decoding may finish after the user has changed the layout.
+    if (Array.isArray(update)) placementHistory.current.vision = [];
     const next = typeof update === 'function' ? update(currentVisionRatios.current) : update;
     currentVisionRatios.current = next;
     setRenderedVisionRatios(next);
@@ -254,6 +259,7 @@ function App() {
       } else {
         const ratio = pointToBlockRatio(point, stageBounds);
         setEnemyPlacements((prev) => [...prev, { ...ratio, radiusRatio: DEFAULT_ENEMY_RADIUS_RATIO }]);
+        placementHistory.current.enemy = rememberPlacement(placementHistory.current.enemy, enemyPlacements.length);
         setSelectedEnemy(enemyPlacements.length);
       }
       return;
@@ -265,6 +271,10 @@ function App() {
         ? findBlockAtPoint(point, blockRects)
         : findVisionAtPoint(point, visionBases);
       const setRatios = editMode === 'block' ? setBlockRatios : setVisionRatios;
+      const history = placementHistory.current[editMode];
+      const count = editMode === 'block' ? blockRects.length : visionBases.length;
+      placementHistory.current[editMode] = hitIndex >= 0
+        ? forgetPlacement(history, hitIndex) : rememberPlacement(history, count);
       const ratio = pointToBlockRatio(point, stageBounds);
       setRatios((prev: BlockRatio[]) => {
         if (hitIndex >= 0) return prev.filter((_, i) => i !== hitIndex);
@@ -286,6 +296,7 @@ function App() {
   const handlePlacementDrag = useCallback((tool: PlacementTool, index: number, point: Point) => {
     if (!stageBounds) return;
     const ratio = pointToBlockRatio(point, stageBounds);
+    placementHistory.current[tool] = rememberPlacement(placementHistory.current[tool], index);
     if (tool === 'enemy') {
       setSelectedEnemy(index);
       setEnemyPlacements((prev) => prev.map((enemy, i) => i === index ? {
@@ -314,12 +325,14 @@ function App() {
   }, [stageBounds]);
 
   const handleEnemiesChange = useCallback((enemies: EnemyPlacement[]) => {
+    placementHistory.current.enemy = [];
     setSelectedEnemy(null);
     setEnemyPlacements(enemies);
   }, []);
 
   const handleDeleteEnemy = useCallback(() => {
     if (selectedEnemy === null) return;
+    placementHistory.current.enemy = forgetPlacement(placementHistory.current.enemy, selectedEnemy);
     setEnemyPlacements((prev) => prev.filter((_, index) => index !== selectedEnemy));
     setSelectedEnemy(null);
   }, [selectedEnemy]);
@@ -336,12 +349,26 @@ function App() {
   }, [cancelLabelSelection]);
 
   const handlePosDelta = useCallback((dx: number, dy: number) => {
+    if (editMode) {
+      const target = placementHistory.current[editMode].at(-1);
+      if (!stageBounds || target === undefined) return;
+      if (editMode === 'block') {
+        setBlockRatios((prev) => nudgePlacement(prev, target, stageBounds, dx, dy));
+      } else if (editMode === 'vision') {
+        setVisionRatios((prev) => nudgePlacement(prev, target, stageBounds, dx, dy));
+        setVisionNotice('');
+      } else {
+        setSelectedEnemy(target);
+        setEnemyPlacements((prev) => nudgePlacement(prev, target, stageBounds, dx, dy));
+      }
+      return;
+    }
     cancelLabelSelection();
     setCharacterPos((prev) => {
       if (!prev) return prev;
       return { x: prev.x + dx, y: prev.y + dy };
     });
-  }, [cancelLabelSelection]);
+  }, [cancelLabelSelection, editMode, setBlockRatios, setVisionRatios, stageBounds]);
 
   const handleLabelSelect = (index: number) => {
     if (!image || !stageBounds || editMode) return;
