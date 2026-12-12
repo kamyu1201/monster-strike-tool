@@ -28,7 +28,10 @@ function render(tiles) {
         for (let oy = -1; oy <= 1; oy++) {
           for (let ox = -1; ox <= 1; ox++) {
             const jitter = ((x + y + dx + dy) % 7) - 3;
-            const color = cover && dx < 7 ? [41, 170, 72] :
+            const masked = cover === 'wide' ? BLOCK_SAMPLE_Y[row] > -22 && BLOCK_SAMPLE_X[col] < 20
+              : cover === 'top-only' ? BLOCK_SAMPLE_Y[row] > -22
+              : cover && dx < 7;
+            const color = masked ? [41, 170, 72] :
               [(rgb >> 16) + jitter, ((rgb >> 8) & 255) + jitter, (rgb & 255) + jitter];
             data.set([...color, 255], 4 * ((y + dy + oy) * width + x + dx + ox));
           }
@@ -55,6 +58,20 @@ test('recovers a covered face next to a known tile, not a missing tile or a lone
   assert.ok(result.some((p) => p.kind === 1 && Math.hypot(p.x - hidden.x, p.y - hidden.y) <= 3));
   assert.equal(scanBlocks(render([visible]), width, height, stage).length, 1);
   assert.deepEqual(scanBlocks(render([hidden]), width, height, stage), []);
+});
+
+test('recovers a mostly hidden dark block four tiles away without filling the gaps', () => {
+  const visible = {x: 389, y: 150, kind: 1};
+  const hidden = {x: 151, y: 150, kind: 1, cover: 'wide'};
+  const scan = (tiles) => scanBlocks(render(tiles), width, height, stage);
+  const actual = scan([visible, hidden]);
+  const anchor = scan([visible]);
+  assert.equal(anchor.length, 1);
+  assert.equal(actual.length, 2);
+  assert.deepEqual(actual.find((m) => m.x > 300), anchor[0]);
+  assert.ok(actual.some((m) => m.kind === 1 && Math.hypot(m.x - hidden.x, m.y - hidden.y) <= 2));
+  assert.deepEqual(scan([visible, {...hidden, cover: 'top-only'}]), anchor);
+  assert.deepEqual(scan([hidden]), []);
 });
 
 test('ignores square scenery and faces outside the playfield', () => {

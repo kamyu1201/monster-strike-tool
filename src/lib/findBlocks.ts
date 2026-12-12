@@ -11,6 +11,10 @@ const SCALES = [0.94, 0.98, 1, 1.04, 1.09];
 const FULL_LIMIT = 31;
 const PART_LIMIT = 20;
 const PART_FULL_LIMIT = 51;
+const OCCLUDED_TOP_LIMIT = 16;
+const OCCLUDED_EDGE_LIMIT = 19;
+const OCCLUDED_BASE_LIMIT = 15;
+const MAX_OCCLUDED_GAP = 4;
 
 const signatures = BLOCK_COLORS.map((rows) => rows.flatMap((row, j) =>
   row.split(' ').map((hex, i) => {
@@ -52,6 +56,13 @@ export function scanBlocks(data: Uint8ClampedArray, width: number, height: numbe
     }));
     return {
       kind, size: TILE * factor, full,
+      top: full.filter((_, i) => signature[i].dy <= -22),
+      exposedSides: [-1, 1].map((side) => ({
+        edge: full.filter((_, i) => side * signature[i].dx >= 20 &&
+          signature[i].dy >= -8 && signature[i].dy <= 34),
+        base: full.filter((_, i) => side * signature[i].dx >= 20 &&
+          signature[i].dy >= 40 && signature[i].dy <= 53),
+      })),
       left: full.filter((_, i) => signature[i].dx <= -12),
       right: full.filter((_, i) => signature[i].dx >= 12),
     };
@@ -84,7 +95,8 @@ export function scanBlocks(data: Uint8ClampedArray, width: number, height: numbe
     if (best.score <= FULL_LIMIT && !near(best.x, best.y)) matches.push(best);
   }
 
-  for (const neighbor of matches.filter((m) => m.score < 30)) {
+  const confirmed = matches.filter((m) => m.score < 30);
+  for (const neighbor of confirmed) {
     for (const direction of [-1, 1]) {
       const x0 = Math.round(neighbor.x + direction * neighbor.size);
       if (near(x0, neighbor.y)) continue;
@@ -102,6 +114,40 @@ export function scanBlocks(data: Uint8ClampedArray, width: number, height: numbe
         }
       }
       if (best && !near(best.x, best.y)) matches.push(best);
+    }
+  }
+  // A character may cover more than half a dark block. Search the same
+  // tile row from a confirmed dark block, but require the top, one side,
+  // and the base of that same side to agree. Never fill a gap by position alone.
+  for (const anchor of confirmed.filter((m) => m.kind === 1)) {
+    for (const direction of [-1, 1]) {
+      for (let gap = 1; gap <= MAX_OCCLUDED_GAP; gap++) {
+        const x0 = Math.round(anchor.x + direction * gap * TILE * unit);
+        if (near(x0, anchor.y)) continue;
+        const tolerance = Math.ceil(2 + gap * 1.2);
+        let best: Match | undefined;
+        for (let y = anchor.y - 2; y <= anchor.y + 2; y++) {
+          for (let x = x0 - tolerance; x <= x0 + tolerance; x++) {
+            if (!fits(x, y) || near(x, y)) continue;
+            const at = 4 * (y * width + x);
+            for (const p of patterns) {
+              if (p.kind !== anchor.kind || Math.abs(p.size - anchor.size) > anchor.size * 0.11) continue;
+              const top = scoreAt(data, at, p.top, OCCLUDED_TOP_LIMIT);
+              if (top === Infinity) continue;
+              for (const { edge, base } of p.exposedSides) {
+                const side = scoreAt(data, at, edge, OCCLUDED_EDGE_LIMIT);
+                const foot = scoreAt(data, at, base, OCCLUDED_BASE_LIMIT);
+                const score = (top + side + foot) / 3;
+                if (score < (best?.score ?? Infinity) &&
+                    scoreAt(data, at, p.full, PART_FULL_LIMIT) !== Infinity) {
+                  best = { x, y, score, size: p.size, kind: p.kind };
+                }
+              }
+            }
+          }
+        }
+        if (best) matches.push(best);
+      }
     }
   }
   return matches;
