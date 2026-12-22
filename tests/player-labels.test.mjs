@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { selectPlayerLabelMatches, selectSmallGoldSet } from '../src/lib/findPlayerLabels.ts';
+import { recoverPartialLabels, selectPlayerLabelMatches, selectSmallGoldSet } from '../src/lib/findPlayerLabels.ts';
 
 const template = { width: 40, height: 20, red: [], white: [] };
 const match = (index, x, y, score) => ({ index, x, y, score, template });
@@ -92,4 +92,67 @@ test('a compressed 4th survives a higher-scoring 1st lookalike in the same spot'
   assert.deepEqual(selectSmallGoldSet(gold.filter((p) => p.index !== 3)), []);
   const ambiguous = [...gold, match(2, 110, 322, .765)];
   assert.deepEqual(selectSmallGoldSet(ambiguous), gold.slice(1, 3));
+});
+
+const fragment = (index, x, y, score, kind) => ({ ...match(index, x, y, score), fragment: kind });
+
+test('a surviving d only identifies its missing sibling when the other d label is a full match', () => {
+  const third = match(2, 130, 220, .91);
+  const secondD = fragment(1, 360, 500, .91, 'd');
+  assert.deepEqual(recoverPartialLabels([third], [secondD]), [third, secondD]);
+  const first = match(0, 130, 220, .91);
+  assert.deepEqual(recoverPartialLabels([first], [secondD]), [first]);
+  const weakThird = match(2, 130, 220, .77);
+  assert.deepEqual(recoverPartialLabels([weakThird], [secondD]), [weakThird]);
+});
+
+test('two eligible d fragments are resolved by the stronger match', () => {
+  const third = match(2, 130, 220, .91);
+  const preferred = fragment(1, 360, 500, .96, 'd');
+  assert.deepEqual(recoverPartialLabels([third], [
+    fragment(1, 210, 420, .89, 'd'), preferred,
+  ]), [third, preferred]);
+});
+
+test('distinct halves can fill missing labels without replacing established positions', () => {
+  const first = match(0, 130, 220, .91);
+  const second = fragment(1, 360, 500, .9, 'lower');
+  const fourth = fragment(3, 250, 370, .87, 'upper');
+  assert.deepEqual(recoverPartialLabels([first], [
+    fragment(0, 400, 660, .99, 'lower'), fragment(2, 133, 219, .97, 'lower'),
+    second, fourth,
+  ]), [first, second, fourth]);
+});
+
+test('a shared position goes to the stronger partial match, not to both labels', () => {
+  const first = match(0, 130, 220, .91);
+  const preferred = fragment(1, 360, 500, .91, 'lower');
+  const other = fragment(2, 362, 499, .89, 'lower');
+  const fallback = fragment(2, 450, 710, .84, 'lower');
+  assert.deepEqual(recoverPartialLabels([first], [other, preferred]), [first, preferred]);
+  assert.deepEqual(recoverPartialLabels([first], [fallback, other, preferred]), [first, preferred, fallback]);
+});
+
+test('s, n, r and h recover their distinct labels with a reliable full match', () => {
+  for (const [index, glyph] of ['s', 'n', 'r', 'h'].entries()) {
+    const full = match((index + 1) % 4, 130, 220, .92);
+    const onlyGlyph = fragment(index, 360, 500, .93, glyph);
+    assert.deepEqual(recoverPartialLabels([full], [onlyGlyph]), [full, onlyGlyph]);
+    assert.deepEqual(recoverPartialLabels([], [onlyGlyph]), []);
+  }
+});
+
+test('a glyph inside a known label cannot create another character even with a shifted center', () => {
+  const third = match(2, 130, 220, .95);
+  const falseH = fragment(3, 108, 220, .95, 'h');
+  const realH = fragment(3, 360, 500, .92, 'h');
+  assert.deepEqual(recoverPartialLabels([third], [falseH, realH]), [third, realH]);
+});
+
+test('equal h shape scores pick the same position regardless of candidate order', () => {
+  const first = match(0, 130, 220, .95);
+  const a = fragment(3, 360, 500, .92, 'h');
+  const b = fragment(3, 270, 430, .92, 'h');
+  assert.deepEqual(recoverPartialLabels([first], [a, b]), [first, b]);
+  assert.deepEqual(recoverPartialLabels([first], [b, a]), [first, b]);
 });

@@ -106,7 +106,9 @@ let templatesPromise: Promise<Template[][]> | undefined;
 
 function scan(
   width: number, height: number, fills: Uint8Array, whites: Uint8Array, template: Template,
+  kind?: Fragment,
 ): Match[] {
+  const partial = kind !== undefined;
   const { red, white } = template;
   const fillOffsets = red.map(({ x, y }) => y * width + x);
   const whiteOffsets = white.map(({ x, y }) => y * width + x);
@@ -121,18 +123,18 @@ function scan(
       else if (nearby(fills, i + p)) fillMatches += 0.45;
     }
     const fillScore = fillMatches / red.length;
-    if (fillScore < 0.62) return 0;
+    if (fillScore < (partial ? 0.76 : 0.62)) return 0;
     let whiteMatches = 0;
     for (const p of whiteOffsets) {
       if (whites[i + p]) whiteMatches++;
       else if (nearby(whites, i + p)) whiteMatches += 0.45;
     }
     const whiteScore = whiteMatches / white.length;
-    return whiteScore >= 0.40 ? fillScore * 0.72 + whiteScore * 0.28 : 0;
+    return whiteScore >= (partial ? 0.60 : 0.40) ? fillScore * 0.72 + whiteScore * 0.28 : 0;
   };
   const best: Match[] = [];
   const keep = (x: number, y: number, score: number) => {
-    if (score < 0.61) return;
+    if (score < (partial ? 0.79 : 0.61)) return;
     const overlap = best.findIndex((p) => Math.abs(x - p.x) < template.width / 2 &&
       Math.abs(y - p.y) < template.height / 2);
     if (overlap >= 0) {
@@ -145,8 +147,10 @@ function scan(
   };
   const maxX = width - template.width;
   const maxY = height - template.height;
-  for (let y = 0; y <= maxY; y += 2) {
-    for (let x = 0; x <= maxX; x += 2) {
+  // At this scale a one-letter fragment can miss the coarse grid entirely.
+  const step = kind && isSingleGlyph(kind) ? 1 : 2;
+  for (let y = 0; y <= maxY; y += step) {
+    for (let x = 0; x <= maxX; x += step) {
       const i = y * width + x;
       if (nearby(fills, i + anchors[0]) + nearby(fills, i + anchors[1]) +
         nearby(fills, i + anchors[2]) < 2) continue;
@@ -168,6 +172,87 @@ type LabelMatch = Match & { index: number };
 function labelsOverlap(a: Match, b: Match) {
   return Math.abs(a.x + a.template.width / 2 - b.x - b.template.width / 2) < 20 &&
     Math.abs(a.y + a.template.height / 2 - b.y - b.template.height / 2) < 14;
+}
+
+type Glyph = 's' | 'n' | 'r' | 'd' | 'h';
+type Fragment = 'lower' | 'upper' | 'left' | 'right' | Glyph;
+
+function isSingleGlyph(fragment: Fragment): fragment is Glyph {
+  return fragment !== 'lower' && fragment !== 'upper' && fragment !== 'left' && fragment !== 'right';
+}
+
+// Bounds in the reference crops, not equal-width character cells. The
+// nearby letters can touch in the outline, so stay inside the useful strokes.
+const UNIQUE_GLYPHS: [Glyph, number, number, number][] = [
+  ['s', 0.33, 0.62, 0.51],
+  ['n', 0.35, 0.65, 0.54],
+  ['r', 0.33, 0.55, 0.55],
+  ['h', 0.66, 0.89, 0.40],
+];
+
+function glyphBounds(glyph: Glyph, index: number): [number, number, number] {
+  if (glyph === 'd') return index === 1 ? [0.71, 0.95, 0.30] : [0.56, 0.83, 0.30];
+  const [, left, right, top] = UNIQUE_GLYPHS[index];
+  return [left, right, top];
+}
+
+function glyphHitsKnownLabel(p: PartialLabelMatch, other: LabelMatch) {
+  if (!isSingleGlyph(p.fragment)) return false;
+  const [left, right, top] = glyphBounds(p.fragment, p.index);
+  const x = p.x + p.template.width * (left + right) / 2;
+  const y = p.y + p.template.height * (top + 1) / 2;
+  // A fragment can be correctly found inside a full label but project far
+  // enough away to appear to be a different character. Check the actual ink.
+  return x >= other.x - 2 && x <= other.x + other.template.width + 2 &&
+    y >= other.y - 2 && y <= other.y + other.template.height + 2;
+}
+type PartialLabelMatch = LabelMatch & { fragment: Fragment };
+
+function labelFragments(template: Template, index: number) {
+  const { width, height, red, white } = template;
+  const regions: [Fragment, (p: Probe) => boolean][] = [
+    ['lower', ({ y }) => y >= height * 0.53],
+    ['lower', ({ y }) => y >= height * 0.60],
+    ['upper', ({ y }) => y <= height * 0.68],
+    ['left', ({ x }) => x <= width * 0.53],
+    ['right', ({ x }) => x >= width * 0.43],
+  ];
+  const includeGlyph = (glyph: Glyph) => {
+    const [left, right, top] = glyphBounds(glyph, index);
+    regions.push([glyph, ({ x, y }) => x >= width * left && x <= width * right && y >= height * top]);
+  };
+  includeGlyph(UNIQUE_GLYPHS[index][0]);
+  // The reference crops don't have equal left/right padding. Keep the full
+  // template frame for the projected center, even for one surviving glyph.
+  if (index === 1 || index === 2) includeGlyph('d');
+  return regions.flatMap(([fragment, visible]) => {
+    const color = red.filter(visible);
+    const outline = white.filter(visible);
+    if (color.length < 12 || outline.length < 8) return [];
+    return [{ fragment, probes: { width, height, red: color, white: outline } }];
+  });
+}
+
+export function recoverPartialLabels(matches: LabelMatch[], candidates: PartialLabelMatch[]): LabelMatch[] {
+  const occupied = new Set(matches.map((p) => p.index));
+  const available = candidates.filter((p) => {
+    if (occupied.has(p.index) || matches.some((other) => labelsOverlap(other, p) || glyphHitsKnownLabel(p, other))) return false;
+    if (p.fragment === 'd') {
+      const sibling = p.index === 1 ? 2 : 1;
+      return p.score >= 0.85 && matches.some((other) => other.index === sibling && other.score >= 0.78);
+    }
+    if (isSingleGlyph(p.fragment)) {
+      return p.score >= 0.87 && matches.some((other) => other.score >= 0.78);
+    }
+    return p.score >= (p.fragment === 'right' || p.fragment === 'left' ? 0.85 : 0.82);
+  });
+  // Use the best eligible candidate even when there are several: the
+  // marker can be moved manually. Reserve full matches before ranking and
+  // don't assign the same spot to two different labels.
+  const rank = (p: PartialLabelMatch) => p.score - (isSingleGlyph(p.fragment) ? 0.055 : 0);
+  available.sort((a, b) => rank(b) - rank(a) || b.score - a.score ||
+    a.y - b.y || a.x - b.x || a.index - b.index);
+  return collect([...matches], available, 0);
 }
 
 function collect(used: LabelMatch[], candidates: LabelMatch[], minScore: number) {
@@ -294,19 +379,40 @@ export async function findPlayerLabels(image: HTMLImageElement, stage: Rect) {
       .sort((a, b) => b.score - a.score);
   const redsFound = candidatesFor(reds, whites);
   const bluesFound = candidatesFor(blues, blueOutlines);
-  let matches = selectPlayerLabelMatches(redsFound, bluesFound,
-    candidatesFor(golds, goldOutlines), candidatesFor(greens, greenOutlines));
+  let goldFound = candidatesFor(golds, goldOutlines);
+  const greenFound = candidatesFor(greens, greenOutlines);
+  let matches = selectPlayerLabelMatches(redsFound, bluesFound, goldFound, greenFound);
   if (image.naturalWidth <= 400 && matches.length < PLAYER_LABELS.length &&
       !redsFound.some((p) => p.score >= 0.73) && !bluesFound.some((p) => p.score >= 0.78)) {
     for (let i = 0; i < golds.length; i++) {
       const p = i * 4;
       golds[i] = Number(isSoftGold(data[p], data[p + 1], data[p + 2]));
     }
-    const smallGoldSet = selectSmallGoldSet(candidatesFor(golds, goldOutlines));
+    goldFound = candidatesFor(golds, goldOutlines);
+    const smallGoldSet = selectSmallGoldSet(goldFound);
     if (smallGoldSet.length && matches.every((p) =>
       smallGoldSet.some((other) => p.index === other.index && labelsOverlap(p, other)))) {
       matches = smallGoldSet;
     }
+  }
+  if (matches.length && matches.length < PLAYER_LABELS.length) {
+    const families = [
+      { fills: reds, outlines: whites, full: redsFound },
+      { fills: blues, outlines: blueOutlines, full: bluesFound },
+      { fills: golds, outlines: goldOutlines, full: goldFound },
+      { fills: greens, outlines: greenOutlines, full: greenFound },
+    ];
+    const occupied = new Set(matches.map((p) => p.index));
+    const partial = families.flatMap(({ fills, outlines, full }) => {
+      if (!matches.some((p) => p.score >= 0.77 &&
+        full.some((hit) => hit.index === p.index && labelsOverlap(hit, p) && hit.score >= 0.77))) return [];
+      return allTemplates.flatMap((templates, index) => occupied.has(index) ? [] :
+        templates.flatMap((template) => labelFragments(template, index)
+          .flatMap(({ fragment, probes }) =>
+            scan(SCAN_WIDTH, height, fills, outlines, probes, fragment)
+              .map((p) => ({ ...p, index, fragment })))));
+    });
+    matches = recoverPartialLabels(matches, partial);
   }
   const result: Array<Point | undefined> = [];
   for (const { x, y, template, index } of matches) {
