@@ -1,6 +1,7 @@
 import { useRef, useEffect, useCallback } from 'react';
 import type { Circle, PlacementTool, Point, Rect, ReflectionSegment, VisionBase } from '../types';
 import { findBlockAtPoint } from '../lib/blockUtils';
+import { computeDisplayGuides } from '../lib/displayGuides';
 import { enemyResizeHandle, findEnemyAtPoint } from '../lib/enemyGeometry';
 import { findVisionAtPoint } from '../lib/visionGeometry';
 
@@ -8,6 +9,7 @@ interface Props {
   image: HTMLImageElement | null;
   stageBounds: Rect | null;
   characterPos: Point | null;
+  angle: number;
   segments: ReflectionSegment[];
   reverseSegments: ReflectionSegment[];
   blockRects: Rect[];
@@ -47,75 +49,23 @@ function drawStyledLine(
 
 function drawGuideLines(
   ctx: CanvasRenderingContext2D,
-  segments: ReflectionSegment[],
   stageBounds: Rect,
-  characterPos: Point | null,
+  characterPos: Point,
+  angle: number,
   scale: number,
 ) {
-  if (segments.length === 0) return;
-
-  const seg = segments[0];
-  const dx = seg.end.x - seg.start.x;
-  const dy = seg.end.y - seg.start.y;
-  if (Math.abs(dx) < 0.001) return;
-
-  const slope = dy / dx;
-  const top = stageBounds.y;
-  const bottom = stageBounds.y + stageBounds.height;
-  const left = stageBounds.x;
-  const right = stageBounds.x + stageBounds.width;
-
+  const { yellow, red } = computeDisplayGuides(stageBounds, characterPos, angle, scale);
+  ctx.save();
   ctx.setLineDash([10, 6]);
-
-  // Parallel guide lines through all four corners
-  const corners: Point[] = [
-    { x: left, y: top },
-    { x: left, y: bottom },
-    { x: right, y: top },
-    { x: right, y: bottom },
-  ];
-
-  for (const corner of corners) {
-    const xAtTop = corner.x + (top - corner.y) / slope;
-    const xAtBottom = corner.x + (bottom - corner.y) / slope;
-    drawStyledLine(ctx, xAtTop, top, xAtBottom, bottom, scale,
+  for (const { start, end } of yellow) {
+    drawStyledLine(ctx, start.x, start.y, end.x, end.y, scale,
       'rgba(255, 200, 0, 0.7)', 'rgba(255, 200, 0, 0.25)');
   }
-
-  // Reverse guide line: from character, opposite direction to first wall hit
-  if (characterPos) {
-    const revDx = -dx;
-    const revDy = -dy;
-    const len = Math.sqrt(revDx * revDx + revDy * revDy);
-    if (len > 0.001) {
-      const ndx = revDx / len;
-      const ndy = revDy / len;
-
-      // Find intersection with stage boundary in reverse direction
-      let minT = Infinity;
-      const walls = [
-        { value: left, axis: 'x' as const },
-        { value: right, axis: 'x' as const },
-        { value: top, axis: 'y' as const },
-        { value: bottom, axis: 'y' as const },
-      ];
-      for (const w of walls) {
-        const t = w.axis === 'x'
-          ? (Math.abs(ndx) > 1e-10 ? (w.value - characterPos.x) / ndx : Infinity)
-          : (Math.abs(ndy) > 1e-10 ? (w.value - characterPos.y) / ndy : Infinity);
-        if (t > 0.1 && t < minT) minT = t;
-      }
-
-      if (isFinite(minT)) {
-        const endX = characterPos.x + ndx * minT;
-        const endY = characterPos.y + ndy * minT;
-        drawStyledLine(ctx, characterPos.x, characterPos.y, endX, endY, scale,
-          'rgba(255, 100, 100, 0.6)', 'rgba(255, 100, 100, 0.2)');
-      }
-    }
+  if (red) {
+    drawStyledLine(ctx, red.start.x, red.start.y, red.end.x, red.end.y, scale,
+      'rgba(255, 100, 100, 0.6)', 'rgba(255, 100, 100, 0.2)');
   }
-
-  ctx.setLineDash([]);
+  ctx.restore();
 }
 
 function getImagePoint(
@@ -147,6 +97,7 @@ export function StageCanvas({
   image,
   stageBounds,
   characterPos,
+  angle,
   segments,
   reverseSegments,
   blockRects,
@@ -254,8 +205,8 @@ export function StageCanvas({
       ctx.strokeRect(innerX, innerY, innerW, innerH);
     }
 
-    if (stageBounds && segments.length > 0) {
-      drawGuideLines(ctx, segments, stageBounds, characterPos, scale);
+    if (stageBounds && characterPos) {
+      drawGuideLines(ctx, stageBounds, characterPos, angle, scale);
     }
 
     ctx.save();
@@ -411,7 +362,7 @@ export function StageCanvas({
       ctx.lineWidth = 1;
       ctx.stroke();
     }
-  }, [image, stageBounds, characterPos, segments, reverseSegments, blockRects, visionBases, visionSource, visionPaths, enemyCircles, editMode, selectedEnemy]);
+  }, [image, stageBounds, characterPos, angle, segments, reverseSegments, blockRects, visionBases, visionSource, visionPaths, enemyCircles, editMode, selectedEnemy]);
 
   useEffect(() => {
     draw();

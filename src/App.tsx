@@ -421,6 +421,7 @@ function App() {
             image={image}
             stageBounds={stageBounds}
             characterPos={characterPos}
+            angle={angle}
             segments={segments}
             reverseSegments={reverseSegments}
             blockRects={blockRects}
